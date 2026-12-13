@@ -1071,10 +1071,19 @@ or `-rc.N` for prereleases (for example, `v2.1.0-beta.1`).
 The tag supplies the release version; update version references and the changelog
 before tagging. The workflow publishes ZIP and tar.gz archives containing the
 includes, language files, examples, documentation and dependency list, plus
-`SHA256SUMS` and automatically generated release notes. Dependencies must be
+`SHA256SUMS`. The tests have to pass first, and the changelog section of the version is used as release notes. Dependencies must be
 installed separately.
 
 ## Tests
+
+`setup.py` builds a test server from public downloads, on Linux or Windows:
+
+```bash
+python3 tests/setup.py test-server
+python3 tests/run.py --server-root test-server --include-dir test-server/deps --md-sort test-server/md-sort
+```
+
+On 64-bit Linux this needs the 32-bit versions of libc and libstdc++. You can also use your own server:
 
 ```bash
 python3 tests/run.py --server-root /path/to/openmp-server

@@ -5,11 +5,16 @@ import argparse
 import json
 import os
 from pathlib import Path
+import shutil
 import socket
 import subprocess
+import sys
 import tempfile
 
 LIBRARY = Path(__file__).resolve().parents[1]
+WINDOWS = sys.platform == "win32"
+EXECUTABLE = ".exe" if WINDOWS else ""
+MODULE = ".dll" if WINDOWS else ".so"
 
 FIXTURES = {
     "en_English/tests.txt": "FORMAT %s has %d at %.2f%%.\nPLAIN 100%% ready\nTEMPLATE %s owes %d\nDYNAMIC %S has {1:d} at {2:.2f}%%.\nLONG {0:S}\nNAMED Total: {$env[\"amount\"]:d}\n# end\n",
@@ -48,11 +53,17 @@ def prepare_server(runtime, server_root, main_script):
     """Link the server files and write the language fixtures and config."""
     for directory in ("components", "plugins", "gamemodes", "filterscripts", "scriptfiles"):
         (runtime / directory).mkdir()
-    for component in (server_root / "components/LINUX/default").glob("*.so"):
-        (runtime / "components" / component.name).symlink_to(component)
-    (runtime / "components/sscanf.so").symlink_to(server_root / "components/LINUX/sscanf.so")
+    # Windows only allows symbolic links with special rights.
+    link = shutil.copy if WINDOWS else os.symlink
+    components = server_root / "components"
+    if (components / "LINUX").is_dir():
+        sources = [*(components / "LINUX/default").glob("*.so"), components / "LINUX/sscanf.so"]
+    else:
+        sources = components.glob(f"*{MODULE}")
+    for component in sources:
+        link(component, runtime / "components" / component.name)
     for plugin in ("crashdetect", "PawnPlus", "FileManager"):
-        (runtime / "plugins" / f"{plugin}.so").symlink_to(server_root / "plugins" / f"{plugin}.so")
+        link(server_root / "plugins" / f"{plugin}{MODULE}", runtime / "plugins" / f"{plugin}{MODULE}")
 
     for name, content in FIXTURES.items():
         fixture = runtime / "scriptfiles/languages" / name
@@ -81,21 +92,21 @@ def prepare_server(runtime, server_root, main_script):
 def compile_script(source, output, server_root, include_dirs, defines=None):
     """Compile a script, with defines placed before its first line."""
     if defines:
-        text = "".join(f"#define {name} {value}\n" for name, value in defines.items()) + source.read_text()
+        text = "".join(f"#define {name} {value}\n" for name, value in defines.items()) + source.read_text(encoding="utf-8")
         source = output.with_suffix(".pwn")
-        source.write_text(text)
+        source.write_text(text, encoding="utf-8", newline="\n")
     environment = os.environ.copy()
     environment["LD_LIBRARY_PATH"] = str(server_root / "qawno")
     build = subprocess.run(
         [
-            str(server_root / "qawno/pawncc"),
+            str(server_root / f"qawno/pawncc{EXECUTABLE}"),
             str(source),
             f"-i{LIBRARY / 'includes'}",
             *(f"-i{directory.resolve()}" for directory in include_dirs),
             "-Dgamemodes", "-;+", "-(+", "-d3", "-Z+",
             f"-o{output}",
         ],
-        cwd=server_root, env=environment, capture_output=True, text=True, timeout=60,
+        cwd=server_root, env=environment, capture_output=True, text=True, timeout=120,
     )
     if build.returncode or "warning " in build.stdout + build.stderr:
         print(build.stdout + build.stderr)
@@ -105,13 +116,13 @@ def compile_script(source, output, server_root, include_dirs, defines=None):
 def run_server(runtime, server_root, name, expected_log=()):
     try:
         run = subprocess.run(
-            [str(server_root / "omp-server")], cwd=runtime,
-            capture_output=True, text=True, errors="replace", timeout=30,
+            [str(server_root / f"omp-server{EXECUTABLE}")], cwd=runtime,
+            capture_output=True, text=True, errors="replace", timeout=60,
         )
     except subprocess.TimeoutExpired as error:
         print(error.stdout or "")
         print(error.stderr or "")
-        raise SystemExit(f"{name}: test server did not finish within 30 seconds") from error
+        raise SystemExit(f"{name}: test server did not finish within 60 seconds") from error
     output = run.stdout + run.stderr
     missing = [message for message in expected_log if message not in output]
     if (
@@ -142,13 +153,13 @@ def main():
             print(f"SKIP: {name} (--md-sort not given)")
             continue
         includes = args.include_dir + ([args.md_sort] if needs_sort else [])
-        with tempfile.TemporaryDirectory(prefix="pp-language-") as temporary:
+        with tempfile.TemporaryDirectory(prefix="pp-language-", ignore_cleanup_errors=True) as temporary:
             runtime = Path(temporary)
             prepare_server(runtime, server_root, "language_tests")
             compile_script(LIBRARY / "tests/runtime.pwn", runtime / "gamemodes/language_tests.amx", server_root, includes, defines)
             run_server(runtime, server_root, name, EXPECTED_LOG)
 
-    with tempfile.TemporaryDirectory(prefix="pp-language-") as temporary:
+    with tempfile.TemporaryDirectory(prefix="pp-language-", ignore_cleanup_errors=True) as temporary:
         runtime = Path(temporary)
         prepare_server(runtime, server_root, "language_host")
         compile_script(LIBRARY / "tests/filterscript_host.pwn", runtime / "gamemodes/language_host.amx", server_root, args.include_dir)
