@@ -1,5 +1,5 @@
 #pragma dynamic 16384
-#include <pp-language>
+#include <pp_language>
 
 new failures;
 new String:retained;
@@ -469,6 +469,8 @@ public FinishTests()
     // NPCs can only be created once the network has started.
     TestPlayers();
     TestDefaultLanguage();
+    Check(!Player_HasSelectedLanguage(INVALID_PLAYER_ID), "invalid player has no selected language");
+    Check(!Player_HasSelectedLanguage(-1), "negative player id has no selected language");
     printf("PP_LANGUAGE_TEST_RESULT failures=%d", failures);
     SendRconCommand("exit");
     return 1;

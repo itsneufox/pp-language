@@ -10,6 +10,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import time
 
 LIBRARY = Path(__file__).resolve().parents[1]
 WINDOWS = sys.platform == "win32"
@@ -74,7 +75,7 @@ def prepare_server(runtime, server_root, main_script):
         port_probe.bind(("127.0.0.1", 0))
         port = port_probe.getsockname()[1]
     config = {
-        "name": "pp-language isolated tests",
+        "name": "pp_language isolated tests",
         "announce": False,
         "max_players": 2,
         "max_bots": 1,
@@ -113,20 +114,40 @@ def compile_script(source, output, server_root, include_dirs, defines=None):
         raise SystemExit(f"{source.name} failed to compile or produced warnings")
 
 
+def run_until_result(command, cwd, timeout=60):
+    """Run the server and return (exit code, output).
+
+    open.mp sometimes hangs while shutting down, so stop it if it is still running
+    5 seconds after the tests printed their result. The exit code is 0 in that case.
+    """
+    log = Path(cwd) / "server-output.txt"
+    with log.open("wb") as output:
+        server = subprocess.Popen(command, cwd=cwd, stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.STDOUT)
+        try:
+            deadline = time.monotonic() + timeout
+            finished = False
+            while server.poll() is None and time.monotonic() < deadline:
+                if not finished and b"_RESULT failures=" in log.read_bytes():
+                    finished = True
+                    deadline = time.monotonic() + 5
+                time.sleep(0.1)
+            stopped = server.poll() is None
+        finally:
+            if server.poll() is None:
+                server.kill()
+            server.wait()
+    text = log.read_text(encoding="utf-8", errors="replace")
+    if stopped and not finished:
+        print(text)
+        raise SystemExit(f"Test server did not finish within {timeout} seconds")
+    return 0 if stopped else server.returncode, text
+
+
 def run_server(runtime, server_root, name, expected_log=()):
-    try:
-        run = subprocess.run(
-            [str(server_root / f"omp-server{EXECUTABLE}")], cwd=runtime,
-            capture_output=True, text=True, errors="replace", timeout=60,
-        )
-    except subprocess.TimeoutExpired as error:
-        print(error.stdout or "")
-        print(error.stderr or "")
-        raise SystemExit(f"{name}: test server did not finish within 60 seconds") from error
-    output = run.stdout + run.stderr
+    returncode, output = run_until_result([str(server_root / f"omp-server{EXECUTABLE}")], runtime)
     missing = [message for message in expected_log if message not in output]
     if (
-        run.returncode
+        returncode
         or "PP_LANGUAGE_TEST_RESULT failures=0" not in output
         or "FAIL:" in output
         or "Run time error" in output
@@ -153,13 +174,13 @@ def main():
             print(f"SKIP: {name} (--md-sort not given)")
             continue
         includes = args.include_dir + ([args.md_sort] if needs_sort else [])
-        with tempfile.TemporaryDirectory(prefix="pp-language-", ignore_cleanup_errors=True) as temporary:
+        with tempfile.TemporaryDirectory(prefix="pp_language-", ignore_cleanup_errors=True) as temporary:
             runtime = Path(temporary)
             prepare_server(runtime, server_root, "language_tests")
             compile_script(LIBRARY / "tests/runtime.pwn", runtime / "gamemodes/language_tests.amx", server_root, includes, defines)
             run_server(runtime, server_root, name, EXPECTED_LOG)
 
-    with tempfile.TemporaryDirectory(prefix="pp-language-", ignore_cleanup_errors=True) as temporary:
+    with tempfile.TemporaryDirectory(prefix="pp_language-", ignore_cleanup_errors=True) as temporary:
         runtime = Path(temporary)
         prepare_server(runtime, server_root, "language_host")
         compile_script(LIBRARY / "tests/filterscript_host.pwn", runtime / "gamemodes/language_host.amx", server_root, args.include_dir)

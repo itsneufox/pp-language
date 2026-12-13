@@ -40,9 +40,9 @@ PAWNPLUS_INCLUDE = (PAWNPLUS + "PawnPlus.inc", "00a6eaa94f4bd76087f1c41d8bb6711d
 
 # Includes, pinned by commit: (repository, commit, folder to copy, destination)
 SOURCES = (
-    ("itsneufox/pp-hooks", "dfe5386e9ad45c19e18d4ac18b1405b24653d355", "", "deps"),
-    ("AGraber/y_unique", "81c5fc60eba60643c57ac30488f39a6550cced34", "YSI-Coding/", "deps/YSI-Coding"),
-    ("itsneufox/pp-va", "89b0d6fe1b2a2250dd5aaeae80e2b875ed5c26c2", "includes/", "deps"),
+    ("itsneufox/pp_unique", "6d3516f51a49eb2bd91d926926ed269f708b2c23", "", "deps"),
+    ("itsneufox/pp_hooks", "0736712a6ea6374b6247f0eb7048e715636c0310", "", "deps"),
+    ("itsneufox/pp_va", "9fce2fda7635f3cff1a8f07a630803e316fa39b9", "includes/", "deps"),
     ("oscar-broman/md-sort", "65c72b6685576ee7e5a6102406970c2f9ef04980", "", "md-sort"),
 )
 

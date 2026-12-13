@@ -1,8 +1,8 @@
-# pp-language
+# pp_language
 
-Version 2.3.1, based on omp_language v1.07.
+Version 3.0.0, based on omp_language v1.07.
 
-pp-language is a fork of [omp_language](https://github.com/KW46/omp_language)
+pp_language is a fork of [omp_language](https://github.com/KW46/omp_language)
 by Kwarde (@KW46), adapted to use PawnPlus. Thanks to Kwarde and everyone who
 contributed to the original library for all their work.
 
@@ -27,7 +27,7 @@ This language system is designed for open.mp - Most of it could be made compatib
 * Languages can be added/removed/modified without restarting the server
 * Uses multiple files - No huge single file please
 * PawnPlus argument forwarding, dynamic strings, named maps and cached template lookup
-* pp-hooks lifecycle and plain open.mp dialogs; no optional framework code paths
+* pp_hooks lifecycle and plain open.mp dialogs; no optional framework code paths
 
 [To main index](#index)
 
@@ -64,10 +64,11 @@ Entry in a table/language file that identifies a single string.
 
 ### Including the language system
 1. Make sure you're using open.mp, the provided 3.10.11 compiler and that you have the dependencies listed in `dependencies.txt`
-2. Copy all files from `includes/` into your include path. Install the matching PawnPlus include/plugin pair and load the plugin.
-3. Optionally, add `pp-language-colours.inc` to your includes directory (see [Embedded colour names](#embedded-colour-names))
+2. Copy all files from `includes/` into your include path, together with the includes of the dependencies: PawnPlus, sscanf, FileManager, [pp_hooks](https://github.com/itsneufox/pp_hooks), [pp_unique](https://github.com/itsneufox/pp_unique) and [pp_va](https://github.com/itsneufox/pp_va). Load the PawnPlus and FileManager plugins, and add the sscanf component to `components/`
+3. Optionally, add `pp_language_colours.inc` to your includes directory (see [Embedded colour names](#embedded-colour-names))
 4. Make sure `scriptfiles/languages` is added to your server files
-5. Include pp-language: `#include <pp-language>`
+5. Include pp_language: `#include <pp_language>`
+6. On Linux, compile with `-Z+`
 
 That's all!
 <!> Make sure at least one language exist: This language system doesn't support having no languages added and may cause issues. Pointless anyway to include this language system if you're not using any language
@@ -75,7 +76,7 @@ That's all!
 [To index](#how-to-use)
 
 ### Compile options
-**Before including pp-language** you can set several compile options:
+**Before including pp_language** you can set several compile options:
 
 `SQLITE_INVALID_HANDLE`
 Since open.mp doesn't have a definition for this, it's added by this include.
@@ -98,11 +99,11 @@ Default value if not defined: `"en"`
 `DEFAULT_MESSAGES_FILE_NAME`
 Sets the file name without its extension used for the language selection dialog and confirmation message in each language directory.
 Default value if not defined: `"_pp_language"`.
-To keep existing `_omp_language.txt` files, define this before including pp-language:
+To keep existing `_omp_language.txt` files, define this before including pp_language:
 
 ```pawn
 #define DEFAULT_MESSAGES_FILE_NAME "_omp_language"
-#include <pp-language>
+#include <pp_language>
 ```
 
 `LANGUAGE_SQLITE_PERSISTENT_DATA`
@@ -153,8 +154,8 @@ Default value if not defined: `SORT_ASC`
 ### Embedded colour names
 The language files are added in run-time and therefore macros (eg `COL_RED`) can't be used.
 Since it would be very inconvenient to use hexadecimal numbers all the time, this language system allows using colour names.
-There is a default set of language colours, included in file `includes/pp-language-colours.inc`. This creates a constant array called `gLanguageColours`.
-You can simply use these colours, or define the array yourself before including pp-language.
+There is a default set of language colours, included in file `includes/pp_language_colours.inc`. This creates a constant array called `gLanguageColours`.
+You can simply use these colours, or define the array yourself before including pp_language.
 <!> You can use this language system without using this array, though that will throw a compile warning.
 If gLanguageColours exists, all colour names are translated to colour numbers when creating the database.
 
@@ -234,9 +235,9 @@ Hell no. YSI is so bad your house will explode even if you download it.¹
 
 ¹ A joke. This library uses PawnPlus and standalone y_unique; the full YSI framework is incompatible!
 
-The variadic helpers are provided by [pp-va](https://github.com/itsneufox/pp-va).
+The variadic helpers are provided by [pp_va](https://github.com/itsneufox/pp_va).
 Its formatting APIs include `PP_Format` and `PP_GetArgumentReferences`. 
-Direct argument spreading with `___(n)` is enabled by default. Define `PP_VA_DISABLE_SPREAD` before including pp-language to disable it;
+Direct argument spreading with `___(n)` is enabled by default. Define `PP_VA_DISABLE_SPREAD` before including pp_language to disable it;
 
 ## PawnPlus APIs
 
@@ -319,11 +320,11 @@ diagnostic markers; it is invalidated on full and single-table rebuilds, and is
 released on script exit. `Language_ClearCache()` and
 `Language_CacheSize()` provide explicit control and inspection.
 
-Install [itsneufox/pp-hooks](https://github.com/itsneufox/pp-hooks)
-and [AGraber/y_unique](https://github.com/AGraber/y_unique) as external dependencies.
-They are not bundled with this library. pp-hooks includes standalone y_unique
+Install [itsneufox/pp_hooks](https://github.com/itsneufox/pp_hooks)
+and [itsneufox/pp_unique](https://github.com/itsneufox/pp_unique) as external dependencies.
+They are not bundled with this library. pp_hooks includes pp_unique
 internally to generate unique hook names; application modules do not include
-y_unique directly. Hook return zero continues the chain; a nonzero return stops it.
+it directly. Hook return zero continues the chain; a nonzero return stops it.
 
 ## Functions
 ### Functions and callbacks

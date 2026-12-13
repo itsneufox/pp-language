@@ -1,5 +1,18 @@
 # Changelog
 
+## v3.0.0 - 2026/12/13
+
+* Breaking
+    * Renamed to pp_language. The include files are now `pp_language.inc` and `pp_language_colours.inc`: use `#include <pp_language>`
+    * Requires [pp_hooks](https://github.com/itsneufox/pp_hooks) v2.0.0, [pp_va](https://github.com/itsneufox/pp_va) v2.0.0 and [pp_unique](https://github.com/itsneufox/pp_unique). y_unique is no longer needed
+
+* Fixes
+    * Player_HasSelectedLanguage() gave a run time error for invalid player ids
+
+* Misc
+    * Add `tests/setup.py`, which builds a test server from public downloads
+    * Run the tests on Linux and Windows before every release
+
 ## v2.3.1 - 2026/12/13
 
 * Fixes

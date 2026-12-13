@@ -1,5 +1,5 @@
 #pragma dynamic 10000
-#include <pp-language>
+#include <pp_language>
 
 main() {}
 

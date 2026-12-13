@@ -3,4 +3,4 @@ COUNT_APPEND_SECOND	e
 COUNT_APPEND_THIRD	e
 COUNT_APPEND_OTHER	e
 
-INFO_PP_LANGUAGE	Server gebruikt pp-language
+INFO_PP_LANGUAGE	Server gebruikt pp_language

@@ -3,10 +3,9 @@ openmultiplayer/omp-stdlib
 Y-Less/sscanf:v2.13.8
 Se8870/SA-MP-FileManager:1.5.1
 IS4Code/PawnPlus:v1.5.3
-itsneufox/pp-hooks
-AGraber/y_unique
-
-itsneufox/pp-va
+itsneufox/pp_hooks:v2.0.0
+itsneufox/pp_unique:v1.0.0
+itsneufox/pp_va:v2.0.0
 
 # Optional: required only when LANGUAGE_SORT_LANGUAGES is defined
 oscar-broman/md-sort

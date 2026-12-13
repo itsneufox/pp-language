@@ -1,6 +1,12 @@
 /*
     Colours from YSI: YSI_Server/y_colours/y_colours_x11def.inc
 */
+
+#if defined _pp_language_colours_included
+	#endinput
+#endif
+#define _pp_language_colours_included
+
 new const gLanguageColours[][][] = {
 	{{"LIGHT_GOLDENROD_YELLOW"}, {"FAFAD2"}},
 	{{"LIGHTGOLDENRODYELLOW"}, {"FAFAD2"}},

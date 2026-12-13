@@ -1,7 +1,7 @@
 // Gamemode side of the filterscript test. filterscript.pwn is loaded after the
 // player has already chosen a language.
 #pragma dynamic 16384
-#include <pp-language>
+#include <pp_language>
 
 new failures, changes, test_player;
 

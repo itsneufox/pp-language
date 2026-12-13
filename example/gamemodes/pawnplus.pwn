@@ -1,7 +1,7 @@
 // Optional PawnPlus formatting: positional arguments ({0:S}) and named values.
 // See gamemode.pwn for the basic usage, which most scripts should start with.
 #pragma dynamic 10000
-#include <pp-language>
+#include <pp_language>
 
 main() {}
 

@@ -1,6 +1,6 @@
 #define FILTERSCRIPT
 #pragma dynamic 16384
-#include <pp-language>
+#include <pp_language>
 
 new changes;
 
