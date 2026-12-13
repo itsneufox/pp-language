@@ -59,6 +59,30 @@ public CaptureFormattedClientMessage(playerid, colour, const template[], const t
     return CaptureClientMessage(playerid, colour, text);
 }
 
+new change_count, change_language[3];
+
+public OnPlayerLanguageChange(playerid)
+{
+    change_count++;
+    format(change_language, sizeof(change_language), "%s", Player_GetLanguage(playerid));
+    return 1;
+}
+
+new dialog_seen[5][64], dialog_id, dialog_style;
+
+forward CaptureDialog(playerid, dialogid, style, const title[], const body[], const button1[], const button2[], const text[]);
+public CaptureDialog(playerid, dialogid, style, const title[], const body[], const button1[], const button2[], const text[])
+{
+    dialog_id = dialogid;
+    dialog_style = style;
+    format(dialog_seen[0], 64, "%s", title);
+    format(dialog_seen[1], 64, "%s", body);
+    format(dialog_seen[2], 64, "%s", button1);
+    format(dialog_seen[3], 64, "%s", button2);
+    format(dialog_seen[4], 64, "%s", text);
+    return 1;
+}
+
 stock WriteFile(const path[], const content[])
 {
     new File:handle = fopen(path, io_write);
@@ -152,7 +176,24 @@ stock TestPlayers()
 
     CheckText(Player_GetLanguage(playerid), "en", "player starts with the default language");
     Check(!Player_SetLanguage(playerid, "xx"), "unknown language is refused");
+    Check(Player_SetLanguage(playerid, "en"), "default language can be set");
+    Check(change_count == 0, "no change callback when the language stays the same");
     Check(Player_SetLanguage(playerid, "nl"), "player language can be set");
+    Check(change_count == 1, "change callback is called once");
+    CheckText(change_language, "nl", "change callback sees the new language");
+
+    Check(!ShowPlayerLanguageDialog(INVALID_PLAYER_ID, 7, DIALOG_STYLE_MSGBOX, "tests", "TITLE", "BODY", "OK"), "dialog for a disconnected player fails");
+    new NativeHook:dialogHook = pawn_add_hook("ShowPlayerDialog", "iiisssss", "CaptureDialog");
+    Check(ShowPlayerLanguageDialog(playerid, 7, DIALOG_STYLE_LIST, "tests", "TITLE", "BODY", "OK", "CANCEL", "Alice", 42), "dialog reports success");
+    Check(dialog_id == 7 && dialog_style == _:DIALOG_STYLE_LIST, "dialog ID and style");
+    CheckText(dialog_seen[0], "Titel 100%", "dialog title");
+    CheckText(dialog_seen[1], "%s", "dialog body is not reused as a format string");
+    CheckText(dialog_seen[2], "Goed", "first dialog button");
+    CheckText(dialog_seen[3], "Terug", "second dialog button");
+    CheckText(dialog_seen[4], "Dag Alice, 42 van 100%", "dialog body with arguments");
+    ShowPlayerLanguageDialog(playerid, 7, DIALOG_STYLE_MSGBOX, "tests", "TITLE", "BODY", "OK");
+    CheckText(dialog_seen[3], "", "second dialog button can be left out");
+    pawn_remove_hook(dialogHook);
 
     new NativeHook:messageHook = pawn_add_hook("SendClientMessage", "iiss", "CaptureFormattedClientMessage");
     new String:name = str_new("Alice");
@@ -163,6 +204,12 @@ stock TestPlayers()
     str_delete(name);
     SendClientLanguageString(playerid, -1, "tests", "PLAIN");
     CheckText(sent_text, "100% klaar", "dynamic message without arguments");
+    sent_count = 0;
+    name = str_new("Bob");
+    SendClientLanguageStringToAll(0x55667788, "tests", "GREET", name, 7);
+    Check(sent_count == 1 && sent_colour == 0x55667788, "dynamic message to all reaches the player once");
+    CheckText(sent_text, "Hallo Bob, 7!", "dynamic message to all uses each player's language");
+    str_delete(name);
     pawn_remove_hook(messageHook);
 
     messageHook = pawn_add_hook("SendClientMessage", "iis", "CaptureClientMessage");
@@ -176,6 +223,8 @@ stock TestPlayers()
     Check(LanguageDB_Build(), "rebuild without the removed language");
     Check(Language_Count() == 2 && !Language_Exists("nl"), "removed language is gone");
     CheckText(Player_GetLanguage(playerid), "en", "player moves to the default language");
+    Check(change_count == 2, "change callback is called when a language is removed");
+    CheckText(change_language, "en", "change callback sees the default language");
     sent_count = 0;
     SendClientLanguageMessageToAll(-1, "edge", "LAST");
     Check(sent_count == 1, "message to all reaches the player once");

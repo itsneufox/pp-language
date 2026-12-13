@@ -1,6 +1,6 @@
 # pp-language
 
-Version 2.1.0, based on omp_language v1.07.
+Version 2.2.0, based on omp_language v1.07.
 
 pp-language is a fork of [omp_language](https://github.com/KW46/omp_language)
 by Kwarde (@KW46), adapted to use PawnPlus. Thanks to Kwarde and everyone who
@@ -327,6 +327,8 @@ y_unique directly. Hook return zero continues the chain; a nonzero return stops 
 * [SendClientLanguageMessage()](#sendclientlanguagemessage)
 * [SendClientLanguageString()](#sendclientlanguagestring)
 * [SendClientLanguageMessageToAll()](#sendclientlanguagemessagetoall)
+* [SendClientLanguageStringToAll()](#sendclientlanguagestringtoall)
+* [ShowPlayerLanguageDialog()](#showplayerlanguagedialog)
 * [GameLanguageTextForPlayer()](#gamelanguagetextforplayer)
 * [GameLanguageTextForAll()](#gamelanguagetextforall)
 * [CreatePlayerLanguageTextDraw()](#createplayerlanguagetextdraw)
@@ -337,6 +339,7 @@ y_unique directly. Hook return zero continues the chain; a nonzero return stops 
 * [CreatePlayer3DLanguageTextLabel()](#createplayer3dlanguagetextlabel)
 * [UpdatePlayer3DLanguageTextLabelText()](#updateplayer3dlanguagetextlabeltext)
 * [OnPlayerSelectLanguage()](#onplayerselectlanguage)
+* [OnPlayerLanguageChange()](#onplayerlanguagechange)
 
 [To main index](#index)
 
@@ -722,6 +725,62 @@ Sends a client message to all players, displaying the message in the selected la
 [To index](#functions-and-callbacks)
 
 ---
+#### SendClientLanguageStringToAll
+`bool:SendClientLanguageStringToAll(const colour, const string:table[], const string:identifier[], AnyTag:...)`
+Same as SendClientLanguageMessageToAll(), but formats the content with PawnPlus
+
+**Parameters**
+`const colour`: Colour of the message
+`const string:table[]`: Language table to get content from
+`const string:identifier[]`:  String to retrieve from the language table
+`AnyTag:...`: (optional) Used for formatting the string, see [PawnPlus APIs](#pawnplus-apis)
+
+**Returns**
+(bool) Always returns true
+
+**Notes**
+None
+
+**Related functions/callbacks**
+* [SendClientLanguageString()](#sendclientlanguagestring)
+* [SendClientLanguageMessageToAll()](#sendclientlanguagemessagetoall)
+
+[To index](#functions-and-callbacks)
+
+---
+#### ShowPlayerLanguageDialog
+`bool:ShowPlayerLanguageDialog(const playerid, const dialogid, const DIALOG_STYLE:style, const string:table[], const string:title[], const string:body[], const string:button1[], const string:button2[] = "", OPEN_MP_TAGS:...)`
+Shows a dialog to a player using the language system
+
+**Parameters**
+`const playerid`: Player to show the dialog to
+`const dialogid`: Dialog ID, as used in OnDialogResponse()
+`const DIALOG_STYLE:style`: Style of the dialog
+`const string:table[]`: Language table to get all content from
+`const string:title[]`: Identifier of the title
+`const string:body[]`: Identifier of the body
+`const string:button1[]`: Identifier of the first button
+`const string:button2[]`: (optional) Identifier of the second button. Leave empty to hide that button
+`OPEN_MP_TAGS:...`: (optional) Used for formatting the body if format specifiers were used
+
+**Returns**
+(bool) Output of ShowPlayerDialog(), thus **true**: Dialog was shown or **false**: Player isn't connected
+
+**Notes**
+1: Only the body is formatted with the given arguments
+2: The formatted body is limited to `LANGUAGE_MAX_CONTENT_LENGTH`
+
+```pawn
+ShowPlayerLanguageDialog(playerid, DIALOG_LOGIN, DIALOG_STYLE_PASSWORD, "user-auth",
+    "DIALOG_LOGIN_TITLE", "DIALOG_LOGIN_CONTENT", "DIALOG_BUTTON_LOGIN", "DIALOG_BUTTON_QUIT", name);
+```
+
+**Related functions/callbacks**
+* [Player_Language_Get()](#player_language_get)
+
+[To index](#functions-and-callbacks)
+
+---
 #### GameLanguageTextForPlayer
 `bool:GameLanguageTextForPlayer(const playerid, const string:table[], const string:identifier[], const time, const style, OPEN_MP_TAGS:...)`
 Sends a game text to a player using the language system
@@ -955,6 +1014,26 @@ Callback that is called after a player changed their language from the dialog
 **Related functions/callbacks**
 * [Player_SelectLanguage()](#player_selectlanguage)
 * [Player_HasSelectedLanguage()](#player_hasselectedlanguage)
+* [OnPlayerLanguageChange()](#onplayerlanguagechange)
+
+[To index](#functions-and-callbacks)
+
+---
+#### OnPlayerLanguageChange
+`OnPlayerLanguageChange(playerid)`
+Callback that is called after the language of a player changed, whatever the reason: `Player_SelectLanguage()`, `Player_SetLanguage()`, or a rebuild that removed their language.
+Use it to update textdraws, 3D text labels and other text the player can already see.
+
+**Parameters**
+`playerid`: Player whose language changed. Use `Player_GetLanguage()` to get the new language
+
+**Notes**
+1: Called in all running scripts
+2: Not called if the player already had that language, including when they pick the default language without having selected one before. Use `OnPlayerSelectLanguage()` to know that a player made a choice
+
+**Related functions/callbacks**
+* [OnPlayerSelectLanguage()](#onplayerselectlanguage)
+* [Player_SetLanguage()](#player_setlanguage)
 
 [To index](#functions-and-callbacks)
 ---

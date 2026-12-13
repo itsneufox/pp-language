@@ -1,9 +1,12 @@
 # Changelog
 
-## Unreleased
+## v2.2.0 - 2026/12/13
 
 * Features
     * Language_Check() (log missing identifiers and mismatched placeholders between languages)
+    * OnPlayerLanguageChange() (called whenever a player's language changes)
+    * ShowPlayerLanguageDialog()
+    * SendClientLanguageStringToAll() (send a message to everyone using PawnPlus formatting)
 
 ## v2.1.0 - 2026/12/13
 

@@ -1,5 +1,5 @@
 /*
- * pp-language v2.1.0 - PawnPlus localization library.
+ * pp-language v2.2.0 - PawnPlus localization library.
  * Based on omp_language v1.07 by @KW46 (Kwarde).
  * Contributors: @NebulaGB, @itsneufox, @Trysha-rbrn.
  * See LICENSE for the original GPL-3.0 terms.
@@ -501,6 +501,7 @@ static void:Language_ReconcilePlayerLanguages()
             SetPVarString(playerid, LANGUAGE_PVAR_NAME, sDefaultLanguage);
         }
         CallRemoteFunction("__OnPlayerChangeLanguage", "d", playerid);
+        CallRemoteFunction("OnPlayerLanguageChange", "d", playerid);
     }
 }
 
@@ -1098,11 +1099,13 @@ stock bool:Player_SetLanguage(const playerid, const string:language[])
     new languageId = Language_GetIDFromData(language);
     if (languageId == LANGUAGE_INVALID_ID) return false;
 
-    new languageCode[3], languageName[1];
+    new languageCode[3], languageName[1], previousLanguage[3];
     Language_GetDataFromID(languageId, languageCode, languageName);
+    format(previousLanguage, sizeof(previousLanguage), "%s", Player_GetLanguage(playerid));
     format(spLanguage[playerid], sizeof(spLanguage[]), languageCode);
     SetPVarString(playerid, LANGUAGE_PVAR_NAME, spLanguage[playerid]);
     CallRemoteFunction("__OnPlayerChangeLanguage", "d", playerid);
+    if (strcmp(previousLanguage, languageCode, true)) CallRemoteFunction("OnPlayerLanguageChange", "d", playerid);
     return true;
 }
 
@@ -1210,6 +1213,67 @@ stock bool:SendClientLanguageMessageToAll(const colour, const string:table[], co
         SendClientMessage(i, colour, fetchedData[languageId]);
     }
     return true;
+}
+
+stock bool:SendClientLanguageStringToAll(const colour, const string:table[], const string:identifier[], AnyTag:...)
+{
+    // Same as SendClientLanguageMessageToAll, but the content is formatted by PawnPlus ({0:S}, %S, variants, ...)
+    //  `colour`: Colour of the message
+    //  `table[]`: Table to get the content from
+    //  `identifier[]`: Identifier from given table to retrieve
+    //  `AnyTag:...` (optional) Used for formatting the retrieved content
+    // Returns: (bool) Always returns true
+    new defaultId = Language_GetIDFromData(sDefaultLanguage), output[LANGUAGE_MAX_CONTENT_LENGTH];
+    for (new i = 0, languageCount = Language_Count(); i < languageCount; i++)
+    {
+        new bool:formatted = false;
+        for (new playerid = 0; playerid < MAX_PLAYERS; playerid++)
+        {
+            if (!IsPlayerConnected(playerid)) continue;
+
+            new languageId = Language_GetIDFromData(Player_GetLanguage(playerid));
+            if (languageId == LANGUAGE_INVALID_ID) languageId = defaultId;
+            if (languageId != i) continue;
+
+            // Only format languages that are in use, and only once.
+            if (!formatted)
+            {
+                new String:template = Language_Template(sLanguages[i][E_LANG_CODE], table, identifier);
+                new String:text = PPLanguage_FormatArguments(template, PP_GetArgumentReferences(3), table, identifier);
+                str_get(text, output);
+                str_delete(text);
+                formatted = true;
+            }
+            SendClientMessage(playerid, colour, "%s", output);
+        }
+    }
+    return true;
+}
+
+stock bool:ShowPlayerLanguageDialog(const playerid, const dialogid, const DIALOG_STYLE:style, const string:table[], const string:title[], const string:body[], const string:button1[], const string:button2[] = "", OPEN_MP_TAGS:...)
+{
+    // Shows a dialog to a player using the language system
+    //  `playerid`: Player to show the dialog to
+    //  `dialogid`: Dialog ID, as used in OnDialogResponse
+    //  `style`: Style of the dialog
+    //  `table[]`: Table to get all of the content from
+    //  `title[]`, `body[]`, `button1[]`: Identifiers from given table to retrieve
+    //  `button2[]`: (optional) Identifier of the second button. Leave empty to hide that button
+    //  `OPEN_MP_TAGS:...` (optional) Used for formatting format specifiers used in the body (formatted by PP_Format)
+    // Returns: (bool) Output of ShowPlayerDialog (thus true: dialog shown, false: player not connected)
+    new content[LANGUAGE_MAX_CONTENT_LENGTH], secondButton[64];
+    format(content, sizeof(content), "%s", PPLanguage_Forward(Player_GetLanguage(playerid), table, body, 8));
+    if (!IsNull(button2)) format(secondButton, sizeof(secondButton), "%s", Player_Language_Get(playerid, table, button2));
+    return ShowPlayerDialog(
+        playerid,
+        dialogid,
+        style,
+        Player_Language_Get(playerid, table, title),
+        "%s",
+        Player_Language_Get(playerid, table, button1),
+        secondButton,
+        content
+    );
 }
 
 stock PlayerTextDrawLanguageString(const playerid, PlayerText:textid, const string:table[], const string:identifier[], OPEN_MP_TAGS:...)
@@ -1427,6 +1491,7 @@ stock void:Player_SelectLanguage(const playerid)
 
 /*-- Callbacks --*/
 forward OnPlayerSelectLanguage(playerid, response);
+forward OnPlayerLanguageChange(playerid);
 
 #if defined FILTERSCRIPT
     hook OnFilterScriptInit()
