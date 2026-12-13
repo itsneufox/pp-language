@@ -1083,7 +1083,7 @@ python3 tests/setup.py test-server
 python3 tests/run.py --server-root test-server --include-dir test-server/deps --md-sort test-server/md-sort
 ```
 
-On 64-bit Linux this needs the 32-bit versions of libc and libstdc++. You can also use your own server:
+On 64-bit Linux this needs the 32-bit versions of libc, libstdc++ and libatomic. On Windows, FileManager needs the Visual C++ 2012 runtime (x86). You can also use your own server:
 
 ```bash
 python3 tests/run.py --server-root /path/to/openmp-server
