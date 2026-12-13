@@ -79,6 +79,23 @@ stock CheckText(const actual[], const expected[], const description[])
     if (!same) printf("    expected \"%s\", got \"%s\"", expected, actual);
 }
 
+stock TestCheck()
+{
+    // Writes its own table, so the other fixtures only add a fixed amount of problems.
+    new const before = Language_Check();
+    WriteFile("languages/en_English/check.txt", "SAME %s has %d, 100%%\nORDER {0:S} {1:d} {008000}\nMISSING text\nTYPE %s\nLOST %d left\n");
+    WriteFile("languages/pt_Portuguese/check.txt", "SAME %s tem %i, 100%% ou 50% de\nORDER {1:d} {0:S}\nTYPE %d\nLOST nada\nEXTRA texto\n");
+    LanguageDB_BuildSingleTable("check.txt");
+    // pt: MISSING, TYPE, LOST and EXTRA. nl: the whole table, 5 identifiers.
+    new const found = Language_Check() - before;
+    Check(found == 9, "language check finds every problem and nothing else");
+    if (found != 9) printf("    expected 9, got %d", found);
+    fremove("languages/en_English/check.txt");
+    fremove("languages/pt_Portuguese/check.txt");
+    LanguageDB_BuildSingleTable("check.txt");
+    Check(Language_Check() == before, "language check is clean again");
+}
+
 stock TestLoading()
 {
     CheckText(Language_Get("en", "edge", "IT'S_HERE"), "apostrophe", "identifier containing an apostrophe");
@@ -290,6 +307,7 @@ public OnGameModeInit()
     Check(!strcmp(Language_Get("en", "tests", "FORMAT", "Alice", 7, 2.5), "Updated Alice 7 2.50"), "single-table reload returns new content");
     LanguageDB_Build();
     Check(Language_CacheSize() == 0, "full reload invalidates cache");
+    TestCheck();
     TestLoading();
     TestSingleTableReload();
     TestFailedRebuild();

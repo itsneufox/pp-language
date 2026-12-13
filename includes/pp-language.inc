@@ -800,6 +800,137 @@ stock void:LanguageDB_BuildSingleTable(const string:file[], const string:subDir[
     CallRemoteFunction("__LanguageDB_BuildSingleTable", "sss", file, subDir, tableName);
 }
 
+static stock Language_GetPlaceholders(const content[], output[], const size = sizeof(output))
+{
+    // Lists the placeholders used in a translation, so two translations can be compared.
+    // `%s has %.2f%%` becomes `%s%f`. Positional ones may be reordered by a translation,
+    // so those are listed by index: both `{1:d} {0:S}` and `{0:S} {1:d}` become `{0}{1}`.
+    new bool:positions[100], length;
+    output[0] = EOS;
+    for (new i = 0; content[i] != EOS; i++)
+    {
+        if (content[i] == '%')
+        {
+            if (content[i + 1] == '%')
+            {
+                i++;
+                continue;
+            }
+            new end = i + 1;
+            while (('0' <= content[end] <= '9') || content[end] == '.' || content[end] == '-' || content[end] == '+' || content[end] == '*') end++;
+            if (!('a' <= content[end] <= 'z') && !('A' <= content[end] <= 'Z')) continue;
+            if (length + 2 < size)
+            {
+                output[length++] = '%';
+                output[length++] = (content[end] == 'i') ? 'd' : content[end];
+                output[length] = EOS;
+            }
+            i = end;
+        }
+        else if (content[i] == '{')
+        {
+            // At most two digits: `{008000}` is a colour.
+            new index, end = i + 1;
+            while (end < i + 3 && '0' <= content[end] <= '9') index = index * 10 + content[end++] - '0';
+            if (end > i + 1 && (content[end] == ':' || content[end] == '}')) positions[index] = true;
+        }
+    }
+    for (new i = 0; i < sizeof(positions); i++)
+    {
+        if (positions[i]) format(output, size, "%s{%d}", output, i);
+    }
+}
+
+static stock Language_CheckTable(const table[], const languageId, const defaultId)
+{
+    // Compares one table of a language with the default language. Returns: (int) Amount of problems found
+    new problems, identifier[64], DBResult:result;
+
+    result = DB_ExecuteQuery(sLanguageDBHandle, "SELECT (SELECT COUNT(*) FROM `%s` WHERE lang = %d) AS present, (SELECT COUNT(*) FROM `%s` WHERE lang = %d) AS expected;", table, languageId, table, defaultId);
+    if (result == DBResult:0) return 0;
+    new languageRows = DB_GetFieldInt(result, 0), defaultRows = DB_GetFieldInt(result, 1);
+    DB_FreeResultSet(result);
+
+    if (!languageRows && defaultRows)
+    {
+        PrintF("[pp-language] %s: table `%s` is missing (%d identifiers)", sLanguages[languageId][E_LANG_CODE], table, defaultRows);
+        return defaultRows;
+    }
+
+    // open.mp returns no result when two columns share a name, hence the aliases.
+    result = DB_ExecuteQuery(
+        sLanguageDBHandle,
+        "SELECT d.ident, d.content AS expected, t.lang IS NULL AS missing, t.content AS actual FROM `%s` d LEFT JOIN `%s` t ON t.ident = d.ident AND t.lang = %d WHERE d.lang = %d ORDER BY d.ident;",
+        table,
+        table,
+        languageId,
+        defaultId
+    );
+    if (result != DBResult:0)
+    {
+        for (new row = 0, rows = DB_GetRowCount(result); row < rows; row++, DB_SelectNextRow(result))
+        {
+            DB_GetFieldString(result, 0, identifier);
+            if (DB_GetFieldInt(result, 2))
+            {
+                PrintF("[pp-language] %s: `%s`:`%s` is missing", sLanguages[languageId][E_LANG_CODE], table, identifier);
+                problems++;
+                continue;
+            }
+            new content[LANGUAGE_MAX_CONTENT_LENGTH], expected[128], actual[128];
+            DB_GetFieldString(result, 1, content);
+            Language_GetPlaceholders(content, expected);
+            DB_GetFieldString(result, 3, content);
+            Language_GetPlaceholders(content, actual);
+            if (strlen(expected) != strlen(actual) || strcmp(expected, actual))
+            {
+                PrintF("[pp-language] %s: `%s`:`%s` uses placeholders \"%s\", but the default language uses \"%s\"", sLanguages[languageId][E_LANG_CODE], table, identifier, actual, expected);
+                problems++;
+            }
+        }
+        DB_FreeResultSet(result);
+    }
+    else PrintF("[pp-language] ERROR: Could not check table `%s` for language `%s`.", table, sLanguages[languageId][E_LANG_CODE]);
+
+    result = DB_ExecuteQuery(sLanguageDBHandle, "SELECT ident FROM `%s` WHERE lang = %d AND ident NOT IN (SELECT ident FROM `%s` WHERE lang = %d) ORDER BY ident;", table, languageId, table, defaultId);
+    if (result != DBResult:0)
+    {
+        for (new row = 0, rows = DB_GetRowCount(result); row < rows; row++, DB_SelectNextRow(result))
+        {
+            DB_GetFieldString(result, 0, identifier);
+            PrintF("[pp-language] %s: `%s`:`%s` does not exist in the default language", sLanguages[languageId][E_LANG_CODE], table, identifier);
+            problems++;
+        }
+        DB_FreeResultSet(result);
+    }
+    else PrintF("[pp-language] ERROR: Could not check table `%s` for language `%s`.", table, sLanguages[languageId][E_LANG_CODE]);
+    return problems;
+}
+
+stock Language_Check()
+{
+    // Compares every language with the default language and logs missing identifiers,
+    // identifiers the default language doesn't have, and different placeholders.
+    // Returns: (int) Amount of problems found
+    new defaultId = IsNull(sDefaultLanguage) ? LANGUAGE_INVALID_ID : Language_GetIDFromData(sDefaultLanguage);
+    if (sLanguageDBHandle == SQLITE_INVALID_HANDLE || defaultId == LANGUAGE_INVALID_ID) return 0;
+
+    new problems, DBResult:tables = DB_ExecuteQuery(sLanguageDBHandle, "SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name;");
+    if (tables == DBResult:0) return 0;
+    for (new row = 0, rows = DB_GetRowCount(tables), languageCount = Language_Count(); row < rows; row++, DB_SelectNextRow(tables))
+    {
+        new table[64];
+        DB_GetFieldString(tables, 0, table);
+        for (new i = 0; i < languageCount; i++)
+        {
+            if (i != defaultId) problems += Language_CheckTable(table, i, defaultId);
+        }
+    }
+    DB_FreeResultSet(tables);
+    PrintF("[pp-language] Language check finished: %d problem(s) found", problems);
+    return problems;
+}
+
 // Returns an independent, unformatted PawnPlus string. Percent placeholders stay intact.
 stock String:Language_Template(const languageCode[], const table[], const identifier[])
 {

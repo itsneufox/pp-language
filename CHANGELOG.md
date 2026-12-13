@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+* Features
+    * Language_Check() (log missing identifiers and mismatched placeholders between languages)
+
 ## v2.1.0 - 2026/12/13
 
 * Features

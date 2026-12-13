@@ -317,6 +317,7 @@ y_unique directly. Hook return zero continues the chain; a nonzero return stops 
 * [Language_Exists()](#language_exists)
 * [LanguageDB_Build()](#languagedb_build)
 * [LanguageDB_BuildSingleTable()](#languagedb_buildsingletable)
+* [Language_Check()](#language_check)
 * [Language_Get()](#language_get)
 * [Player_GetLanguage()](#player_getlanguage)
 * [Player_SetLanguage()](#player_setlanguage)
@@ -490,6 +491,30 @@ So you could create an admin command that calls this function, or  `OnRconComman
 
 The reason why this function uses `file` and `subDir` instead of `table` (eg `foo` or `global-foo`) is because all (or no) file extensions are allowed.
 CBA to scan directories and check if there is a non-exact match (since files would have to be scanned twice then, since this function calls an internal function already used by `LanguageDB_Build()`).
+
+**Related functions/callbacks**
+* [LanguageDB_Build()](#languagedb_build)
+
+[To index](#functions-and-callbacks)
+
+---
+#### Language_Check
+`Language_Check()`
+Compares every language with the default language and logs what doesn't match:
+* identifiers (or whole tables) that are missing
+* identifiers that don't exist in the default language
+* different placeholders, for example `%s` in one language and `%d` in the other
+
+**Parameters**
+None
+
+**Returns**
+(int) Amount of problems found. Every identifier of a missing table is counted
+
+**Notes**
+1: Missing identifiers silently fall back to the default language, so this is the easiest way to find them. For example, call it in `OnGameModeInit()` on your test server
+2: `%s`/`%d` placeholders must be in the same order. PawnPlus positions such as `{0:S}` may be in any order
+3: Named PawnPlus values (`{$env["amount"]:d}`) are not compared
 
 **Related functions/callbacks**
 * [LanguageDB_Build()](#languagedb_build)

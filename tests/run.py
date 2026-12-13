@@ -89,11 +89,15 @@ def main():
             or "Run time error" in output
             or "[Error]" in output
             or "malformed translation row in `languages/en_English/edge.txt` at line 5" not in output
+            or "pt: `check`:`MISSING` is missing" not in output
+            or 'pt: `check`:`TYPE` uses placeholders "%d", but the default language uses "%s"' not in output
+            or "pt: `check`:`EXTRA` does not exist in the default language" not in output
+            or "nl: table `check` is missing (5 identifiers)" not in output
             or "rebuild failed; keeping the previous database" not in output
         ):
             print(output)
             raise SystemExit("Runtime regression tests failed")
-        print("PASS: legacy and dynamic formatting, named maps, fallback, reloads, failed rebuilds, removed languages, player messages, and string ownership")
+        print("PASS: legacy and dynamic formatting, named maps, fallback, reloads, language check, failed rebuilds, removed languages, player messages, and string ownership")
 
 
 if __name__ == "__main__":
