@@ -1,5 +1,13 @@
 # Changelog
 
+## v2.3.0 - 2026/12/13
+
+* Features
+    * All functions now accept both `%d` and PawnPlus `{0:d}` placeholders; the right formatter is picked per translation
+
+* Fixes
+    * Language_Get() and Player_Language_Get() without arguments no longer turn `%%` into `%` in translations with `{0:d}` placeholders, which made a following str_format() fail
+
 ## v2.2.0 - 2026/12/13
 
 * Features

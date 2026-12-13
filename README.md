@@ -1,6 +1,6 @@
 # pp-language
 
-Version 2.2.0, based on omp_language v1.07.
+Version 2.3.0, based on omp_language v1.07.
 
 pp-language is a fork of [omp_language](https://github.com/KW46/omp_language)
 by Kwarde (@KW46), adapted to use PawnPlus. Thanks to Kwarde and everyone who
@@ -240,9 +240,26 @@ Direct argument spreading with `___(n)` is enabled by default. Define `PP_VA_DIS
 
 ## PawnPlus APIs
 
-The existing array-returning API remains compatible and uses open.mp formatting.
+Every function accepts both placeholder styles. A translation containing a position such
+as `{0:d}` is formatted by PawnPlus, anything else by open.mp:
+
+```pawn
+// FARES_A Fares: %d
+// FARES_B Fares: {0:d}
+SendClientLanguageMessage(playerid, -1, "taxi", "FARES_A", 42); // Fares: 42
+SendClientLanguageMessage(playerid, -1, "taxi", "FARES_B", 42); // Fares: 42
+```
+
+Positions let a translation change the word order. Use `{0:s}` for normal strings.
+When using positions, keep in mind that:
+* The format is required: `{0:d}`, not `{0}`
+* A literal `%` must be written as `%%`. With a single `%`, formatting fails: the raw text is shown and a message is logged. The same happens with stray braces and unknown colour names
+* Numbers can look slightly different, since PawnPlus rounds floats where open.mp cuts them off: `0.999` is `1.00` with `{0:.2f}`, but `0.99` with `%.2f`
+* Don't mix both styles in one text
+
+You only need the functions below to pass or receive PawnPlus `String:` values (`{0:S}`).
 `Language_GetString` and `Player_Language_GetString` return PawnPlus `String:` values
-and use PawnPlus formatting instead: positional arguments, `%S`, variants, custom
+and always use PawnPlus formatting: positional arguments, `%S`, variants, custom
 formatters and explicit locale directives are available. See
 [PawnPlus formatting](https://github.com/IS4Code/PawnPlus/wiki/String-formatting).
 
@@ -257,7 +274,7 @@ str_delete(text);
 str_delete(name);
 ```
 
-To send a translation that uses PawnPlus formatting as a client message, use
+To send a client message with PawnPlus `String:` arguments, use
 `SendClientLanguageString()`:
 
 ```pawn
@@ -517,7 +534,8 @@ None
 **Notes**
 1: Missing identifiers silently fall back to the default language, so this is the easiest way to find them. For example, call it in `OnGameModeInit()` on your test server
 2: `%s`/`%d` placeholders must be in the same order. PawnPlus positions such as `{0:S}` may be in any order
-3: Named PawnPlus values (`{$env["amount"]:d}`) are not compared
+3: Use the same placeholder style in every language: `%d` and `{0:d}` are reported as different, even though both work
+4: Named PawnPlus values (`{$env["amount"]:d}`) are not compared
 
 **Related functions/callbacks**
 * [LanguageDB_Build()](#languagedb_build)
@@ -696,7 +714,7 @@ Same as SendClientLanguageMessage(), but formats the content with PawnPlus
 (bool) Output of SendClientMessage(), thus **true**: Message was sent or **false**: Player isn't connected
 
 **Notes**
-Only needed for translations that use PawnPlus formatting, such as `{0:S}`. Use SendClientLanguageMessage() for plain `%s` and `%d`.
+Only needed to pass PawnPlus `String:` values (`{0:S}`). SendClientLanguageMessage() accepts everything else, including `{0:d}` and `{0:s}`.
 
 **Related functions/callbacks**
 * [SendClientLanguageMessage()](#sendclientlanguagemessage)

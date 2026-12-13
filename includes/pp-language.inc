@@ -1,5 +1,5 @@
 /*
- * pp-language v2.2.0 - PawnPlus localization library.
+ * pp-language v2.3.0 - PawnPlus localization library.
  * Based on omp_language v1.07 by @KW46 (Kwarde).
  * Contributors: @NebulaGB, @itsneufox, @Trysha-rbrn.
  * See LICENSE for the original GPL-3.0 terms.
@@ -801,6 +801,26 @@ stock void:LanguageDB_BuildSingleTable(const string:file[], const string:subDir[
     CallRemoteFunction("__LanguageDB_BuildSingleTable", "sss", file, subDir, tableName);
 }
 
+static stock Language_GetPosition(const content[], const start)
+{
+    // Returns: (int) N if there is a PawnPlus placeholder `{N:...}` at `start`, otherwise -1
+    if (content[start] != '{') return -1;
+    // `{N}` without a format is not a placeholder: PawnPlus evaluates it as the number N.
+    new index, end = start + 1;
+    while (end < start + 3 && '0' <= content[end] <= '9') index = index * 10 + content[end++] - '0';
+    return (end > start + 1 && content[end] == ':') ? index : -1;
+}
+
+stock bool:PPLanguage_HasPositions(const content[])
+{
+    // Checks if a translation has to be formatted by PawnPlus: format() doesn't know `{0:d}`
+    for (new i = 0; content[i] != EOS; i++)
+    {
+        if (Language_GetPosition(content, i) != -1) return true;
+    }
+    return false;
+}
+
 static stock Language_GetPlaceholders(const content[], output[], const size = sizeof(output))
 {
     // Lists the placeholders used in a translation, so two translations can be compared.
@@ -828,12 +848,10 @@ static stock Language_GetPlaceholders(const content[], output[], const size = si
             }
             i = end;
         }
-        else if (content[i] == '{')
+        else
         {
-            // At most two digits: `{008000}` is a colour.
-            new index, end = i + 1;
-            while (end < i + 3 && '0' <= content[end] <= '9') index = index * 10 + content[end++] - '0';
-            if (end > i + 1 && (content[end] == ':' || content[end] == '}')) positions[index] = true;
+            new position = Language_GetPosition(content, i);
+            if (position != -1) positions[position] = true;
         }
     }
     for (new i = 0; i < sizeof(positions); i++)
@@ -1053,6 +1071,14 @@ stock string:Language_Get(const string:languageCode[], const string:table[], con
     new output[LANGUAGE_MAX_CONTENT_LENGTH];
     new String:template = Language_Template(languageCode, table, identifier);
     str_get(template, output);
+    new bool:hasPositions = PPLanguage_HasPositions(output);
+    if (numargs() > 3 && hasPositions)
+    {
+        template = PPLanguage_FormatArguments(template, PP_GetArgumentReferences(3), table, identifier);
+        str_get(template, output);
+        str_delete(template);
+        return output;
+    }
     str_delete(template);
     if (numargs() > 3)
     {
@@ -1066,8 +1092,8 @@ stock string:Language_Get(const string:languageCode[], const string:table[], con
         // as %s and %dh before that caller can use them.  Preserve
         // those templates, while retaining the existing conversion
         // of escaped literal percent signs (%%) for plain strings.
-        new bool:has_format_specifier = false;
-        for (new format_index = 0; output[format_index] != '\0'; format_index++)
+        new bool:has_format_specifier = hasPositions;
+        for (new format_index = 0; !has_format_specifier && output[format_index] != '\0'; format_index++)
         {
             if (output[format_index] != '%') continue;
             if (output[format_index + 1] == '%')
@@ -1137,6 +1163,20 @@ stock string:PPLanguage_Forward(const language[], const table[], const identifie
 {
     new output[LANGUAGE_MAX_CONTENT_LENGTH];
     format(output, sizeof(output), "%s", Language_Get(language, table, identifier));
+    if (PPLanguage_HasPositions(output))
+    {
+        new List:arguments = PP_GetArgumentReferences(first, 2);
+        // Without arguments the template is returned as is, like `%d` templates.
+        if (!list_size(arguments))
+        {
+            list_delete(arguments);
+            return output;
+        }
+        new String:text = PPLanguage_FormatArguments(str_new(output), arguments, table, identifier);
+        str_get(text, output);
+        str_delete(text);
+        return output;
+    }
     PP_Format(output, sizeof(output), output, first, 2);
     return output;
 }

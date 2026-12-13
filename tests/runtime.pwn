@@ -70,6 +70,75 @@ public OnPlayerLanguageChange(playerid)
 
 new dialog_seen[5][64], dialog_id, dialog_style;
 
+forward CaptureGameText(playerid, const text[], time, style);
+public CaptureGameText(playerid, const text[], time, style)
+{
+    Check(time == 3000 && style == 4, "game text is passed on unchanged");
+    return CaptureClientMessage(playerid, 0, text);
+}
+
+forward CaptureTextDraw(textid, playerid, const text[]);
+public CaptureTextDraw(textid, playerid, const text[])
+{
+    Check(textid == 12, "textdraw is passed on unchanged");
+    return CaptureClientMessage(playerid, 0, text);
+}
+
+stock TestPositions(const playerid)
+{
+    new name[] = "Alice", text[128];
+
+    new PlayerText:textdraw = CreatePlayerLanguageTextDraw(playerid, 10.0, 20.0, "tests", "GREET_PLAIN", name, 1);
+    PlayerTextDrawGetString(playerid, textdraw, text);
+    CheckText(text, "Hallo Alice, 1 {008000}100%!", "create player textdraw");
+    PlayerTextDrawLanguageString(playerid, textdraw, "tests", "GREET_PLAIN", name, 2);
+    PlayerTextDrawGetString(playerid, textdraw, text);
+    CheckText(text, "Hallo Alice, 2 {008000}100%!", "update player textdraw");
+    PlayerTextDrawLanguageString(playerid, textdraw, "tests", "PLAIN");
+    PlayerTextDrawGetString(playerid, textdraw, text);
+    CheckText(text, "100% klaar", "percent sign survives the textdraw native");
+    PlayerTextDrawLanguageString(playerid, textdraw, "tests", "GREET_PLAIN", "%s%d", 2);
+    PlayerTextDrawGetString(playerid, textdraw, text);
+    CheckText(text, "Hallo %s%d, 2 {008000}100%!", "argument is not used as a format string");
+    PlayerTextDrawDestroy(playerid, textdraw);
+
+    new PlayerText3D:label = CreatePlayer3DLanguageTextLabel(playerid, "tests", "GREET_PLAIN", -1, 1.0, 2.0, 3.0, 10.0, INVALID_PLAYER_ID, INVALID_VEHICLE_ID, false, name, 3);
+    GetPlayer3DTextLabelText(playerid, label, text);
+    CheckText(text, "Hallo Alice, 3 {008000}100%!", "create 3D label");
+    UpdatePlayer3DLanguageTextLabelText(playerid, label, -1, "tests", "GREET_PLAIN", name, 4);
+    GetPlayer3DTextLabelText(playerid, label, text);
+    CheckText(text, "Hallo Alice, 4 {008000}100%!", "update 3D label");
+    DeletePlayer3DTextLabel(playerid, label);
+
+    new NativeHook:nativeHook = pawn_add_hook("TextDrawSetStringForPlayer", "iis", "CaptureTextDraw");
+    TextDrawLanguageStringForPlayer(playerid, Text:12, "tests", "GREET_PLAIN", name, 5);
+    CheckText(sent_text, "Hallo Alice, 5 {008000}100%!", "global textdraw for a player");
+    pawn_remove_hook(nativeHook);
+
+    Check(!GameLanguageTextForPlayer(INVALID_PLAYER_ID, "tests", "PLAIN", 3000, 4), "game text for a disconnected player fails");
+    nativeHook = pawn_add_hook("GameTextForPlayer", "isii", "CaptureGameText");
+    Check(GameLanguageTextForPlayer(playerid, "tests", "GREET_PLAIN", 3000, 4, name, 6), "game text reports success");
+    CheckText(sent_text, "Hallo Alice, 6 {008000}100%!", "game text");
+    sent_count = 0;
+    GameLanguageTextForAll("tests", "GREET_PLAIN", 3000, 4, name, 7);
+    Check(sent_count == 1, "game text for all reaches the player once");
+    CheckText(sent_text, "Hallo Alice, 7 {008000}100%!", "game text for all");
+    pawn_remove_hook(nativeHook);
+
+    Check(!ShowPlayerLanguageDialog(INVALID_PLAYER_ID, 7, DIALOG_STYLE_MSGBOX, "tests", "TITLE", "GREET_PLAIN", "OK", "", name, 8), "positional dialog for a disconnected player fails");
+    nativeHook = pawn_add_hook("ShowPlayerDialog", "iiisssss", "CaptureDialog");
+    Check(ShowPlayerLanguageDialog(playerid, 9, DIALOG_STYLE_LIST, "tests", "TITLE", "GREET_PLAIN", "OK", "CANCEL", name, 8), "positional dialog reports success");
+    Check(dialog_id == 9 && dialog_style == _:DIALOG_STYLE_LIST, "positional dialog ID and style");
+    CheckText(dialog_seen[0], "Titel 100%", "positional dialog title");
+    CheckText(dialog_seen[1], "%s", "positional dialog body is not reused as a format string");
+    CheckText(dialog_seen[2], "Goed", "positional dialog first button");
+    CheckText(dialog_seen[3], "Terug", "positional dialog second button");
+    CheckText(dialog_seen[4], "Hallo Alice, 8 {008000}100%!", "positional dialog body");
+    ShowPlayerLanguageDialog(playerid, 9, DIALOG_STYLE_MSGBOX, "tests", "TITLE", "GREET_PLAIN", "OK", "", name, 8);
+    CheckText(dialog_seen[3], "", "positional dialog second button can be left out");
+    pawn_remove_hook(nativeHook);
+}
+
 forward CaptureDialog(playerid, dialogid, style, const title[], const body[], const button1[], const button2[], const text[]);
 public CaptureDialog(playerid, dialogid, style, const title[], const body[], const button1[], const button2[], const text[])
 {
@@ -129,6 +198,17 @@ stock TestLoading()
     Check(Language_GetIDFromData("xx") == LANGUAGE_INVALID_ID, "unknown language has no ID");
     Check(Language_GetIDFromData("") == LANGUAGE_INVALID_ID, "empty language has no ID");
     CheckText(Language_Get("xx", "edge", "LAST"), "tail", "unknown language falls back to the default");
+
+    CheckText(Language_Get("nl", "tests", "GREET_PLAIN", "Alice", 3), "Hallo Alice, 3 {008000}100%!", "Language_Get accepts PawnPlus placeholders");
+    CheckText(Language_Get("nl", "tests", "SWAP", "a", 1.5), "1.50 a", "PawnPlus placeholders can be reordered");
+    CheckText(Language_Get("nl", "tests", "BARE", 5), "Druk {1} voor 5 {12}x", "a number in braces is plain text");
+    CheckText(Language_Get("nl", "tests", "BARE_PERCENT"), "Druk {1} 100% ok", "a number in braces does not keep escaped percent signs");
+    CheckText(Language_Get("nl", "tests", "COLOUR", 5), "{008000}5 {FFFFFF}ok", "colours are not placeholders");
+    CheckText(Language_Get("nl", "tests", "GREET_PLAIN"), "Hallo {0:s}, {1:d} {008000}100%%!", "PawnPlus template without arguments stays untouched");
+    new String:formatted = str_format(Language_Get("nl", "tests", "PERCENT"), 42), percent[32];
+    str_get(formatted, percent);
+    str_delete(formatted);
+    CheckText(percent, "42 (100%)", "str_format accepts an untouched PawnPlus template");
 
     new count = Language_CacheSize();
     CheckText(Language_Get("en", "edge", "NOPE"), "[en]edge:NOPE", "missing identifier returns its marker");
@@ -194,6 +274,8 @@ stock TestPlayers()
     ShowPlayerLanguageDialog(playerid, 7, DIALOG_STYLE_MSGBOX, "tests", "TITLE", "BODY", "OK");
     CheckText(dialog_seen[3], "", "second dialog button can be left out");
     pawn_remove_hook(dialogHook);
+    TestPositions(playerid);
+    sent_count = 0;
 
     new NativeHook:messageHook = pawn_add_hook("SendClientMessage", "iiss", "CaptureFormattedClientMessage");
     new String:name = str_new("Alice");
@@ -213,6 +295,12 @@ stock TestPlayers()
     pawn_remove_hook(messageHook);
 
     messageHook = pawn_add_hook("SendClientMessage", "iis", "CaptureClientMessage");
+    SendClientLanguageMessage(playerid, -1, "tests", "GREET_PLAIN", "Alice", 42);
+    CheckText(sent_text, "Hallo Alice, 42 {008000}100%!", "plain message accepts PawnPlus placeholders");
+    sent_count = 0;
+    SendClientLanguageMessageToAll(-1, "tests", "GREET_PLAIN", "Bob", 7);
+    Check(sent_count == 1, "plain message to all with PawnPlus placeholders reaches the player once");
+    CheckText(sent_text, "Hallo Bob, 7 {008000}100%!", "plain message to all accepts PawnPlus placeholders");
     sent_count = 0;
     SendClientLanguageMessage(playerid, -1, "tests", "FORMAT", "Alice", 42, 1.25);
     CheckText(sent_text, "Alice heeft 42 op 1.25%.", "plain message uses the player's language");

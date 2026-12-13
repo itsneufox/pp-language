@@ -32,7 +32,7 @@ def main():
             "en_English/edge.txt": "IT'S_HERE apostrophe\n  INDENTED indented\n\n  # indented comment\nMALFORMED\nCRLF windows\r\nREMOVED going away\nLAST tail\n",
             "en_English/sub/nested.txt": "KEY before\n",
             "pt_Portuguese/tests.txt": "OTHER Outro\n# end\n",
-            "nl_Nederlands/tests.txt": "FORMAT %s heeft %d op %.2f%%.\nGREET Hallo {0:S}, {1:d}!\nPLAIN 100%% klaar\nTITLE Titel 100%%\nBODY Dag %s, %d van 100%%\nOK Goed\nCANCEL Terug\n",
+            "nl_Nederlands/tests.txt": "FORMAT %s heeft %d op %.2f%%.\nGREET Hallo {0:S}, {1:d}!\nPLAIN 100%% klaar\nTITLE Titel 100%%\nBODY Dag %s, %d van 100%%\nGREET_PLAIN Hallo {0:s}, {1:d} {008000}100%%!\nSWAP {1:.2f} {0:s}\nBARE Druk {1} voor %d {12}x\nBARE_PERCENT Druk {1} 100%% ok\nCOLOUR {008000}%d {FFFFFF}ok\nPERCENT {0:d} (100%%)\nOK Goed\nCANCEL Terug\n",
         }
         for name, content in fixtures.items():
             fixture = runtime / "scriptfiles/languages" / name
@@ -97,7 +97,7 @@ def main():
         ):
             print(output)
             raise SystemExit("Runtime regression tests failed")
-        print("PASS: legacy and dynamic formatting, named maps, fallback, reloads, language check, failed rebuilds, removed languages, player messages, dialogs, change callback, and string ownership")
+        print("PASS: legacy and dynamic formatting, named maps, fallback, reloads, language check, failed rebuilds, removed languages, player messages, both placeholder styles, dialogs, change callback, and string ownership")
 
 
 if __name__ == "__main__":
