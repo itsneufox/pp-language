@@ -27,14 +27,17 @@ def main():
         for plugin in ("crashdetect", "PawnPlus", "FileManager"):
             (runtime / "plugins" / f"{plugin}.so").symlink_to(repo / "plugins" / f"{plugin}.so")
 
-        languages = {
-            "en_English": "FORMAT %s has %d at %.2f%%.\nPLAIN 100%% ready\nTEMPLATE %s owes %d\nDYNAMIC %S has {1:d} at {2:.2f}%%.\nLONG {0:S}\nNAMED Total: {$env[\"amount\"]:d}\n# end\n",
-            "pt_Portuguese": "OTHER Outro\n# end\n",
+        fixtures = {
+            "en_English/tests.txt": "FORMAT %s has %d at %.2f%%.\nPLAIN 100%% ready\nTEMPLATE %s owes %d\nDYNAMIC %S has {1:d} at {2:.2f}%%.\nLONG {0:S}\nNAMED Total: {$env[\"amount\"]:d}\n# end\n",
+            "en_English/edge.txt": "IT'S_HERE apostrophe\n  INDENTED indented\n\n  # indented comment\nMALFORMED\nCRLF windows\r\nREMOVED going away\nLAST tail\n",
+            "en_English/sub/nested.txt": "KEY before\n",
+            "pt_Portuguese/tests.txt": "OTHER Outro\n# end\n",
+            "nl_Nederlands/tests.txt": "FORMAT %s heeft %d op %.2f%%.\nGREET Hallo {0:S}, {1:d}!\nPLAIN 100%% klaar\n",
         }
-        for language, content in languages.items():
-            directory = runtime / "scriptfiles/languages" / language
-            directory.mkdir(parents=True)
-            (directory / "tests.txt").write_text(content)
+        for name, content in fixtures.items():
+            fixture = runtime / "scriptfiles/languages" / name
+            fixture.parent.mkdir(parents=True, exist_ok=True)
+            fixture.write_bytes(content.encode())
 
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as port_probe:
             port_probe.bind(("127.0.0.1", 0))
@@ -42,7 +45,8 @@ def main():
         config = {
             "name": "LWD isolated pp-hooks tests",
             "announce": False,
-            "max_players": 1,
+            "max_players": 2,
+            "max_bots": 1,
             "network": {"bind": "127.0.0.1", "port": port},
             "pawn": {
                 "legacy_plugins": ["crashdetect", "PawnPlus", "FileManager"],
@@ -84,10 +88,12 @@ def main():
             or "FAIL:" in output
             or "Run time error" in output
             or "[Error]" in output
+            or "malformed translation row in `languages/en_English/edge.txt` at line 5" not in output
+            or "rebuild failed; keeping the previous database" not in output
         ):
             print(output)
             raise SystemExit("Runtime regression tests failed")
-        print("PASS: legacy and dynamic formatting, named maps, fallback, cache reload, and string ownership")
+        print("PASS: legacy and dynamic formatting, named maps, fallback, reloads, failed rebuilds, removed languages, player messages, and string ownership")
 
 
 if __name__ == "__main__":

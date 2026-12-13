@@ -40,6 +40,149 @@ stock CheckForward(const expected[], const template[], OPEN_MP_TAGS:...)
 }
 
 
+new sent_count, sent_playerid, sent_colour, sent_text[256];
+
+forward CaptureClientMessage(playerid, colour, const text[]);
+public CaptureClientMessage(playerid, colour, const text[])
+{
+    sent_count++;
+    sent_playerid = playerid;
+    sent_colour = colour;
+    format(sent_text, sizeof(sent_text), "%s", text);
+    return 1;
+}
+
+forward CaptureFormattedClientMessage(playerid, colour, const template[], const text[]);
+public CaptureFormattedClientMessage(playerid, colour, const template[], const text[])
+{
+    Check(!strcmp(template, "%s"), "dynamic message is not reused as a format string");
+    return CaptureClientMessage(playerid, colour, text);
+}
+
+stock WriteFile(const path[], const content[])
+{
+    new File:handle = fopen(path, io_write);
+    if (!handle)
+    {
+        Check(false, path);
+        return;
+    }
+    fwrite(handle, content);
+    fclose(handle);
+}
+
+stock CheckText(const actual[], const expected[], const description[])
+{
+    // strcmp() treats an empty string as a match on some versions, so compare lengths too.
+    new bool:same = strlen(actual) == strlen(expected) && !strcmp(actual, expected);
+    Check(same, description);
+    if (!same) printf("    expected \"%s\", got \"%s\"", expected, actual);
+}
+
+stock TestLoading()
+{
+    CheckText(Language_Get("en", "edge", "IT'S_HERE"), "apostrophe", "identifier containing an apostrophe");
+    CheckText(Language_Get("en", "edge", "INDENTED"), "indented", "indented row");
+    CheckText(Language_Get("en", "edge", "CRLF"), "windows", "CRLF line ending is stripped");
+    CheckText(Language_Get("en", "edge", "LAST"), "tail", "line ending on the last row is stripped");
+    Check(Language_GetIDFromData("xx") == LANGUAGE_INVALID_ID, "unknown language has no ID");
+    Check(Language_GetIDFromData("") == LANGUAGE_INVALID_ID, "empty language has no ID");
+    CheckText(Language_Get("xx", "edge", "LAST"), "tail", "unknown language falls back to the default");
+
+    new count = Language_CacheSize();
+    CheckText(Language_Get("en", "edge", "NOPE"), "[en]edge:NOPE", "missing identifier returns its marker");
+    CheckText(Language_Get("en", "no_such_table", "NOPE"), "[en]no_such_table:NOPE", "missing table returns its marker");
+    Check(Language_CacheSize() == count, "missing translations are not cached");
+}
+
+stock TestSingleTableReload()
+{
+    CheckText(Language_Get("en", "edge", "REMOVED"), "going away", "entry exists before reload");
+    WriteFile("languages/en_English/edge.txt", "LAST changed\n");
+    LanguageDB_BuildSingleTable("edge.txt");
+    CheckText(Language_Get("en", "edge", "LAST"), "changed", "public single-table reload without a sub-directory");
+    CheckText(Language_Get("en", "edge", "REMOVED"), "[en]edge:REMOVED", "entry deleted from the file is removed");
+
+    CheckText(Language_Get("en", "sub-nested", "KEY"), "before", "sub-directory table");
+    WriteFile("languages/en_English/sub/nested.txt", "KEY after\n");
+    LanguageDB_BuildSingleTable("nested.txt", "sub");
+    CheckText(Language_Get("en", "sub-nested", "KEY"), "after", "public single-table reload with a sub-directory");
+}
+
+stock TestFailedRebuild()
+{
+    // A backtick ends the quoted table name early, so SQLite rejects this file.
+    WriteFile("languages/en_English/bad`name.txt", "KEY value\n");
+    WriteFile("languages/en_English/edge.txt", "LAST not published\n");
+    Check(!LanguageDB_Build(), "broken file fails the full rebuild");
+    CheckText(Language_Get("en", "edge", "LAST"), "changed", "failed full rebuild keeps the previous translations");
+    Check(Language_Count() == 3, "failed full rebuild keeps the languages");
+
+    LanguageDB_BuildSingleTable("bad`name.txt");
+    fremove("languages/en_English/bad`name.txt");
+    LanguageDB_BuildSingleTable("edge.txt");
+    CheckText(Language_Get("en", "edge", "LAST"), "not published", "failed single-table reload does not block the next one");
+    Check(LanguageDB_Build(), "full rebuild recovers once the broken file is gone");
+    CheckText(Language_Get("en", "edge", "LAST"), "not published", "full rebuild serves the new database");
+}
+
+stock TestPlayers()
+{
+    new playerid = NPC_Create("LanguageTest");
+    Check(bool:IsPlayerConnected(playerid), "test player connected");
+
+    Check(!SendClientLanguageString(INVALID_PLAYER_ID, -1, "tests", "PLAIN"), "dynamic message to a disconnected player fails");
+
+    CheckText(Player_GetLanguage(playerid), "en", "player starts with the default language");
+    Check(!Player_SetLanguage(playerid, "xx"), "unknown language is refused");
+    Check(Player_SetLanguage(playerid, "nl"), "player language can be set");
+
+    new NativeHook:messageHook = pawn_add_hook("SendClientMessage", "iiss", "CaptureFormattedClientMessage");
+    new String:name = str_new("Alice");
+    Check(SendClientLanguageString(playerid, 0x11223344, "tests", "GREET", name, 42), "dynamic message reports success");
+    Check(sent_count == 1 && sent_playerid == playerid && sent_colour == 0x11223344, "dynamic message target and colour");
+    CheckText(sent_text, "Hallo Alice, 42!", "dynamic message uses the player's language and PawnPlus formatting");
+    Check(str_valid(name), "dynamic message leaves the caller's string alone");
+    str_delete(name);
+    SendClientLanguageString(playerid, -1, "tests", "PLAIN");
+    CheckText(sent_text, "100% klaar", "dynamic message without arguments");
+    pawn_remove_hook(messageHook);
+
+    messageHook = pawn_add_hook("SendClientMessage", "iis", "CaptureClientMessage");
+    sent_count = 0;
+    SendClientLanguageMessage(playerid, -1, "tests", "FORMAT", "Alice", 42, 1.25);
+    CheckText(sent_text, "Alice heeft 42 op 1.25%.", "plain message uses the player's language");
+
+    // Remove the player's language while they are using it.
+    fremove("languages/nl_Nederlands/tests.txt");
+    Check(bool:dir_delete("scriptfiles/languages/nl_Nederlands"), "remove a language directory");
+    Check(LanguageDB_Build(), "rebuild without the removed language");
+    Check(Language_Count() == 2 && !Language_Exists("nl"), "removed language is gone");
+    CheckText(Player_GetLanguage(playerid), "en", "player moves to the default language");
+    sent_count = 0;
+    SendClientLanguageMessageToAll(-1, "edge", "LAST");
+    Check(sent_count == 1, "message to all reaches the player once");
+    CheckText(sent_text, "not published", "message to all after a language was removed");
+    pawn_remove_hook(messageHook);
+
+    NPC_Destroy(playerid);
+}
+
+stock TestDefaultLanguage()
+{
+    fremove("languages/en_English/tests.txt");
+    fremove("languages/en_English/edge.txt");
+    fremove("languages/en_English/sub/nested.txt");
+    dir_delete("scriptfiles/languages/en_English/sub");
+    Check(bool:dir_delete("scriptfiles/languages/en_English"), "remove the default language directory");
+    Check(LanguageDB_Build(), "rebuild without the default language");
+    CheckText(Language_Default(), "pt", "default moves to an available language");
+    dir_create("scriptfiles/languages/en_English");
+    WriteFile("languages/en_English/tests.txt", "FORMAT back\n");
+    Check(LanguageDB_Build(), "rebuild after restoring the default language");
+    CheckText(Language_Default(), "en", "default returns once it is available again");
+}
+
 new unique_hook_sequence;
 
 #include <pp_hooks>
@@ -147,6 +290,9 @@ public OnGameModeInit()
     Check(!strcmp(Language_Get("en", "tests", "FORMAT", "Alice", 7, 2.5), "Updated Alice 7 2.50"), "single-table reload returns new content");
     LanguageDB_Build();
     Check(Language_CacheSize() == 0, "full reload invalidates cache");
+    TestLoading();
+    TestSingleTableReload();
+    TestFailedRebuild();
     SetTimer("FinishTests", 1, false);
     return 1;
 }
@@ -158,6 +304,9 @@ public FinishTests()
     str_get(retained, output);
     Check(!strcmp(output, "%s has %d at %.2f%%."), "acquired string survives reload and callback boundary");
     str_release(retained);
+    // NPCs can only be created once the network has started.
+    TestPlayers();
+    TestDefaultLanguage();
     printf("PP_LANGUAGE_TEST_RESULT failures=%d", failures);
     SendRconCommand("exit");
     return 1;

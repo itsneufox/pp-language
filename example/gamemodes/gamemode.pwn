@@ -5,12 +5,10 @@ main() {}
 
 public OnPlayerConnect(playerid)
 {
-    new name[MAX_PLAYER_NAME], output[144];
+    new name[MAX_PLAYER_NAME];
     GetPlayerName(playerid, name, sizeof(name));
-    new String:player_name = str_new(name);
-    new String:message = Player_Language_GetString(playerid, "pawnplus", "WELCOME", player_name);
-    str_get(message, output);
-    SendClientMessage(playerid, -1, "%s", output);
+    // "user-global" is languages/<language>/user/global.txt
+    SendClientLanguageMessage(playerid, -1, "user-global", "JOIN", name, playerid);
     Player_SelectLanguage(playerid);
     return 1;
 }
@@ -18,12 +16,8 @@ public OnPlayerConnect(playerid)
 public OnPlayerSelectLanguage(playerid, response)
 {
     if (!response) return 1;
-    new Map:values = map_new();
-    map_str_add(values, "amount", 42);
-    new String:message = Language_FormatMap(Player_GetLanguage(playerid), "pawnplus", "TOTAL", values);
-    new output[144];
-    str_get(message, output);
-    SendClientMessage(playerid, -1, "%s", output);
-    map_delete(values);
+    new name[MAX_PLAYER_NAME];
+    GetPlayerName(playerid, name, sizeof(name));
+    SendClientLanguageMessage(playerid, -1, "user-auth", "WELCOME_MESSAGE", name);
     return 1;
 }

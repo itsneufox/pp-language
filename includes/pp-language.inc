@@ -1,5 +1,5 @@
 /*
- * pp-language v2.0.0 - PawnPlus localization library.
+ * pp-language v2.1.0 - PawnPlus localization library.
  * Based on omp_language v1.07 by @KW46 (Kwarde).
  * Contributors: @NebulaGB, @itsneufox, @Trysha-rbrn.
  * See LICENSE for the original GPL-3.0 terms.
@@ -172,6 +172,11 @@ static bool:Language_ScanLanguages()
     #endif
         languagesAdded;
     languagesDir = dir_open("scriptfiles/languages");
+    if (!languagesDir)
+    {
+        Print("[pp-language] ERROR: Could not open the language directory.");
+        return false;
+    }
 
     while (dir_list(languagesDir, dirItem, dirItemType))
     {
@@ -227,15 +232,15 @@ static bool:Language_ScanLanguages()
     return true;
 }
 
-static void:Language_AddDataFromFile(const languageId, const string:file[], const string:subDir[] = "")
+static bool:Language_AddDataFromFile(const languageId, const string:file[], const string:subDir[] = "")
 {
     // Creates a table either named `file` or `dir-file` and adds content of that file.
     // Doesn't check if given languageId is valid, so misusing it may (will) cause OOB RTEs.
     //  `languageId`: Array ID of sLanguages
     //  `file[]`: Name of the file, including file extension (.txt)
     //  `subDir[]`: Sub directory within the language directory, if any
-    // Returns: Nothing
-    new fullPath[128], tableName[64], File:languageFile, languageFileContent[LANGUAGE_MAX_CONTENT_LENGTH + 128], languageFileLines, languageFileCurrentLine;
+    // Returns: (bool) true if the file was loaded successfully, false on a file or database error
+    new fullPath[256], tableName[64], File:languageFile, languageFileContent[LANGUAGE_MAX_CONTENT_LENGTH + 128], languageFileCurrentLine;
 
     format(fullPath, sizeof(fullPath), "languages/%s_%s%s%s/%s", sLanguages[languageId][E_LANG_CODE], sLanguages[languageId][E_LANG_NAME], (IsNull(subDir) ? "" : "/"), subDir, file);
     format(tableName, sizeof(tableName), "%s%s%s", subDir, (IsNull(subDir) ? "" : "-"), file);
@@ -249,42 +254,57 @@ static void:Language_AddDataFromFile(const languageId, const string:file[], cons
         }
     }
 
-    DB_FreeResultSet(
-        DB_ExecuteQuery(
-            sLanguageDBHandle,
-            "CREATE TABLE IF NOT EXISTS `%s` (lang TINYINT NOT NULL, ident VARCHAR(64) NOT NULL, content VARCHAR(%d) NOT NULL, PRIMARY KEY(lang, ident));",
-            tableName,
-            LANGUAGE_MAX_CONTENT_LENGTH
-        )
+    new DBResult:createResult = DB_ExecuteQuery(
+        sLanguageDBHandle,
+        "CREATE TABLE IF NOT EXISTS `%s` (lang TINYINT NOT NULL, ident VARCHAR(64) NOT NULL, content VARCHAR(%d) NOT NULL, PRIMARY KEY(lang, ident));",
+        tableName,
+        LANGUAGE_MAX_CONTENT_LENGTH
     );
+    if (createResult == DBResult:0)
+    {
+        PrintF("[pp-language] Could not create table `%s` while loading `%s`.", tableName, fullPath);
+        return false;
+    }
+    DB_FreeResultSet(createResult);
 
     languageFile = fopen(fullPath, io_read);
-
-    // Get file lines - used when reading and inserting data; must strip last 2 characters of each line (`\n`) but not from the last file line
-    while (fread(languageFile, languageFileContent)) languageFileLines++;
-    fseek(languageFile, 0, seek_start);
+    if (!languageFile)
+    {
+        PrintF("<!>[pp-language] Cannot read language file `%s`", fullPath);
+        return false;
+    }
 
     while (fread(languageFile, languageFileContent))
     {
         languageFileCurrentLine++;
 
-        // Ignore comments
-        if (languageFileContent[0] == '#') continue;
+        new firstContentChar;
+        while (
+            languageFileContent[firstContentChar] == ' ' ||
+            languageFileContent[firstContentChar] == '\t' ||
+            languageFileContent[firstContentChar] == '\r' ||
+            languageFileContent[firstContentChar] == '\n'
+        ) firstContentChar++;
+        if (languageFileContent[firstContentChar] == EOS || languageFileContent[firstContentChar] == '#') continue;
 
-        // Seperate data to variables, ignore invalid lines
+        // Separate data and report malformed non-comment lines.
         new identifier[64], content[LANGUAGE_MAX_CONTENT_LENGTH + 2], sscanfSpecifier[64];
         format(sscanfSpecifier, sizeof(sscanfSpecifier), "?<SSCANF_QUIET=1>s[64]s[%d]", LANGUAGE_MAX_CONTENT_LENGTH + 2);
-        if (sscanf(languageFileContent, sscanfSpecifier, identifier, content)) continue;
+        if (sscanf(languageFileContent, sscanfSpecifier, identifier, content))
+        {
+            PrintF("<!>[pp-language] Ignoring malformed translation row in `%s` at line %d.", fullPath, languageFileCurrentLine);
+            continue;
+        }
 
         new len = strlen(content);
-        if (len > LANGUAGE_MAX_CONTENT_LENGTH) PrintF("<!>[pp-language] Content length of `%s`:`%s` exceeds LANGUAGE_MAX_CONTENT_LENGTH " #LANGUAGE_MAX_CONTENT_LENGTH, tableName, identifier);
-
-        // Strip "\n" (LF) or "\r\n" (CRLF) at end of line
-        if (languageFileCurrentLine < languageFileLines)
+        // Strip a trailing line ending, including on the last row in the file.
+        if (len && content[len - 1] == '\n')
         {
-            if (content[len - 1] == '\n' && content[len - 2] == '\r') content[len - 2] = EOS;
-            else content[len - 1] = EOS;
+            content[--len] = EOS;
+            if (len && content[len - 1] == '\r') content[--len] = EOS;
         }
+        else if (len && content[len - 1] == '\r') content[--len] = EOS;
+        if (len > LANGUAGE_MAX_CONTENT_LENGTH) PrintF("<!>[pp-language] Content length of `%s`:`%s` in `%s` at line %d exceeds the maximum of %d; continuing to load it.", tableName, identifier, fullPath, languageFileCurrentLine, LANGUAGE_MAX_CONTENT_LENGTH);
 
     // Replace colour names with real colours, using variable gLanguageColours
         #if defined gLanguageColours
@@ -303,10 +323,12 @@ static void:Language_AddDataFromFile(const languageId, const string:file[], cons
                         if (loopCount ==
                             1)
                             PrintF(
-                                "<!>[pp-language] Cannot replace colour '%s' in `%s`:`%s` since that would exceed LANGUAGE_MAX_CONTENT_LENGTH " #LANGUAGE_MAX_CONTENT_LENGTH,
-                                gLanguageColours[i][0],
-                                tableName,
-                                identifier
+                            "<!>[pp-language] Cannot replace colour '%s' in `%s`:`%s` from `%s` at line %d since that would exceed LANGUAGE_MAX_CONTENT_LENGTH " #LANGUAGE_MAX_CONTENT_LENGTH,
+                            gLanguageColours[i][0],
+                            tableName,
+                            identifier,
+                            fullPath,
+                            languageFileCurrentLine
                             );
                         findPos += colourLen;
                         failure = true;
@@ -327,11 +349,17 @@ static void:Language_AddDataFromFile(const languageId, const string:file[], cons
         }
         while (loopCount < 2);
     #endif
-        DB_FreeResultSet(
-            DB_ExecuteQuery(sLanguageDBHandle, "INSERT INTO `%s` VALUES (%d, '%s', '%q') ON CONFLICT (lang, ident) DO UPDATE SET CONTENT = '%q';", tableName, languageId, identifier, content, content)
-        );
+        new DBResult:insertResult = DB_ExecuteQuery(sLanguageDBHandle, "INSERT INTO `%s` VALUES (%d, '%q', '%q') ON CONFLICT (lang, ident) DO UPDATE SET CONTENT = '%q';", tableName, languageId, identifier, content, content);
+        if (insertResult == DBResult:0)
+        {
+            PrintF("[pp-language] Could not insert `%s`:`%s` from `%s` at line %d.", tableName, identifier, fullPath, languageFileCurrentLine);
+            fclose(languageFile);
+            return false;
+        }
+        DB_FreeResultSet(insertResult);
     }
     fclose(languageFile);
+    return true;
 }
 
 static bool:LanguageDB_Close()
@@ -345,22 +373,15 @@ static bool:LanguageDB_Close()
     return true;
 }
 
-static DB:LanguageDB_Open()
+static DB:LanguageDB_Open(const string:name[])
 {
-    Language_ClearCache();
-    // Opens connection with the SQLite database. If there already was a connection it is closed first.
-    // Deletes language database file before opening
-    // Returns: (DB) Database handle ID
-    if (sLanguageDBHandle != SQLITE_INVALID_HANDLE) LanguageDB_Close();
-
+    // Open a new database connection so a rebuild can be prepared without
+    // disturbing the currently active database.
 #if LANGUAGE_SQLITE_PERSISTENT_DATA
-    if (fexist(LANGUAGE_SQLITE_PERSISTENT_FILE)) fremove(LANGUAGE_SQLITE_PERSISTENT_FILE);
-    sLanguageDBHandle = DB_Open(LANGUAGE_SQLITE_PERSISTENT_FILE);
+    return DB_Open(name);
 #else
-    sLanguageDBHandle = DB_Open("_language_db", SQLITE_OPEN_MEMORY | SQLITE_OPEN_READWRITE);
+    return DB_Open(name, SQLITE_OPEN_MEMORY | SQLITE_OPEN_READWRITE);
 #endif
-
-    return sLanguageDBHandle;
 }
 
 forward __OnPlayerChangeLanguage(playerid);
@@ -415,6 +436,7 @@ Language_GetIDFromData(const string:search[])
     // Returns: (int) Language ID or LANGUAGE_INVALID_ID if it doesn't exist
     for (new i = 0; i < LANGUAGES_MAX; i++)
     {
+        if (IsNull(sLanguages[i][E_LANG_CODE])) break;
         if (!strcmp(sLanguages[i][E_LANG_CODE], search, true) || !strcmp(sLanguages[i][E_LANG_NAME], search, true)) return i;
     }
     return LANGUAGE_INVALID_ID;
@@ -428,23 +450,108 @@ stock bool:Language_Exists(const string:search[])
     return Language_GetIDFromData(search) != LANGUAGE_INVALID_ID;
 }
 
+static void:Language_UpdateDefault()
+{
+    new languageCount = Language_Count();
+    if (!languageCount)
+    {
+        sDefaultLanguage[0] = EOS;
+        return;
+    }
+
+    if (!Language_Exists(LANGUAGE_DEFAULT))
+    {
+        PrintF(
+            "\n<!> <!> <!> <!> <!> <!> <!> The default language \"%s\" (LANGUAGE_DEFAULT) does not exist! Setting default language to \"%s (%s)\"!",
+            LANGUAGE_DEFAULT,
+            sLanguages[0][E_LANG_NAME],
+            sLanguages[0][E_LANG_CODE]
+        );
+        format(sDefaultLanguage, sizeof(sDefaultLanguage), sLanguages[0][E_LANG_CODE]);
+    }
+    else format(sDefaultLanguage, sizeof(sDefaultLanguage), LANGUAGE_DEFAULT);
+}
+
+static void:Language_ReconcilePlayerLanguages()
+{
+    for (new playerid = 0; playerid < MAX_PLAYERS; playerid++)
+    {
+        if (!IsPlayerConnected(playerid)) continue;
+
+        new selectedLanguage[3];
+        if (!IsNull(spLanguage[playerid]))
+        {
+            format(selectedLanguage, sizeof(selectedLanguage), spLanguage[playerid]);
+        }
+        else if (GetPVarType(playerid, LANGUAGE_PVAR_NAME) == PLAYER_VARTYPE_STRING)
+        {
+            GetPVarString(playerid, LANGUAGE_PVAR_NAME, selectedLanguage);
+        }
+
+        if (IsNull(selectedLanguage) || Language_Exists(selectedLanguage)) continue;
+
+        if (IsNull(sDefaultLanguage))
+        {
+            spLanguage[playerid][0] = EOS;
+            DeletePVar(playerid, LANGUAGE_PVAR_NAME);
+        }
+        else
+        {
+            format(spLanguage[playerid], sizeof(spLanguage[]), sDefaultLanguage);
+            SetPVarString(playerid, LANGUAGE_PVAR_NAME, sDefaultLanguage);
+        }
+        CallRemoteFunction("__OnPlayerChangeLanguage", "d", playerid);
+    }
+}
+
 bool:LanguageDB_Build()
 {
-// (Re-)builds the entire language database for the current script.
-    // Returns: (bool) true: Success | false: Fail (Directory "scriptfiles/languages" doesn't exist)
+    // (Re-)builds the entire language database for the current script.
+    // Returns: (bool) true: Success | false: Directory scan or database build failed
     // <!> Function will return true even if no languages exist
+    new oldLanguages[LANGUAGES_MAX][E_LANG_DATA], oldDB = _:sLanguageDBHandle;
+    oldLanguages = sLanguages;
+
     #if !defined LANGUAGE_NO_BUILD_MESSAGE
     Print("===== Building language database =====");
 #endif
+
     new wipe_sLanguages[LANGUAGES_MAX][E_LANG_DATA];
     sLanguages = wipe_sLanguages;
-    LanguageDB_Open(); // Already closes connection if it exists and wipes data.
-
     if (!Language_ScanLanguages())
     {
-        LanguageDB_Close();
+        sLanguages = oldLanguages;
         return false;
     }
+
+    new stageName[128];
+#if LANGUAGE_SQLITE_PERSISTENT_DATA
+    new backupName[128];
+    format(stageName, sizeof(stageName), "%s.pp-language-stage", LANGUAGE_SQLITE_PERSISTENT_FILE);
+    format(backupName, sizeof(backupName), "%s.pp-language-backup", LANGUAGE_SQLITE_PERSISTENT_FILE);
+    if (fexist(backupName))
+    {
+        if (!fexist(LANGUAGE_SQLITE_PERSISTENT_FILE)) frename(backupName, LANGUAGE_SQLITE_PERSISTENT_FILE);
+        else fremove(backupName);
+    }
+    if (fexist(stageName)) fremove(stageName);
+    new DB:stagingDB = LanguageDB_Open(stageName);
+#else
+    format(stageName, sizeof(stageName), "_pp_language_staging");
+    new DB:stagingDB = LanguageDB_Open(stageName);
+#endif
+    if (stagingDB == SQLITE_INVALID_HANDLE)
+    {
+        sLanguages = oldLanguages;
+        sLanguageDBHandle = DB:oldDB;
+#if LANGUAGE_SQLITE_PERSISTENT_DATA
+        if (fexist(stageName)) fremove(stageName);
+#endif
+        Print("[pp-language] ERROR: Could not open a staging language database.");
+        return false;
+    }
+
+    sLanguageDBHandle = stagingDB;
     new languageCount = Language_Count();
 #if !defined LANGUAGE_NO_BUILD_MESSAGE
     PrintF("Found %d language(s):", languageCount);
@@ -457,6 +564,7 @@ bool:LanguageDB_Build()
 
     Print("> Adding language files to language database");
 #endif
+    new bool:buildSuccess = true;
     for (new i = 0; i < languageCount; i++)
     {
     #if !defined LANGUAGE_NO_BUILD_MESSAGE
@@ -469,25 +577,102 @@ bool:LanguageDB_Build()
         new dir:languageDirRoot, dirRoot[64], dirItemRoot[64], dirItemTypeRoot;
         format(dirRoot, sizeof(dirRoot), "scriptfiles/languages/%s_%s", languageCode, languageName);
         languageDirRoot = dir_open(dirRoot);
+        if (!languageDirRoot)
+        {
+            PrintF("[pp-language] ERROR: Could not open language directory `%s`", dirRoot);
+            buildSuccess = false;
+            break;
+        }
         while (dir_list(languageDirRoot, dirItemRoot, dirItemTypeRoot))
         {
             if (!strcmp(dirItemRoot, ".") || !strcmp(dirItemRoot, "..")) continue;
 
             if (dirItemTypeRoot == FM_DIR)
             {
-                new dir:languageDirSub, dirSub[100], dirItemSub[64], dirItemTypeSub;
+                new dir:languageDirSub, dirSub[256], dirItemSub[64], dirItemTypeSub;
                 format(dirSub, sizeof(dirSub), "%s/%s", dirRoot, dirItemRoot);
                 languageDirSub = dir_open(dirSub);
+                if (!languageDirSub)
+                {
+                    PrintF("[pp-language] ERROR: Could not open language directory `%s`", dirSub);
+                    buildSuccess = false;
+                    break;
+                }
                 while (dir_list(languageDirSub, dirItemSub, dirItemTypeSub))
                 {
-                    if (dirItemTypeSub == FM_FILE) Language_AddDataFromFile(i, dirItemSub, dirItemRoot);
+                    if (dirItemTypeSub == FM_FILE && !Language_AddDataFromFile(i, dirItemSub, dirItemRoot))
+                    {
+                        buildSuccess = false;
+                        break;
+                    }
                 }
                 dir_close(languageDirSub);
+                if (!buildSuccess) break;
             }
-            else Language_AddDataFromFile(i, dirItemRoot);
+            else if (dirItemTypeRoot == FM_FILE && !Language_AddDataFromFile(i, dirItemRoot))
+            {
+                buildSuccess = false;
+                break;
+            }
         }
         dir_close(languageDirRoot);
+        if (!buildSuccess) break;
     }
+
+    if (!buildSuccess)
+    {
+        DB_Close(stagingDB);
+        sLanguageDBHandle = DB:oldDB;
+        sLanguages = oldLanguages;
+#if LANGUAGE_SQLITE_PERSISTENT_DATA
+        if (fexist(stageName)) fremove(stageName);
+#endif
+        Print("[pp-language] ERROR: Language database rebuild failed; keeping the previous database.");
+        return false;
+    }
+
+#if LANGUAGE_SQLITE_PERSISTENT_DATA
+    DB_Close(stagingDB);
+    if (DB:oldDB != SQLITE_INVALID_HANDLE) DB_Close(DB:oldDB);
+    sLanguageDBHandle = SQLITE_INVALID_HANDLE;
+
+    new bool:hadPreviousDatabase = fexist(LANGUAGE_SQLITE_PERSISTENT_FILE);
+    if (hadPreviousDatabase && !frename(LANGUAGE_SQLITE_PERSISTENT_FILE, backupName))
+    {
+        sLanguageDBHandle = LanguageDB_Open(LANGUAGE_SQLITE_PERSISTENT_FILE);
+        sLanguages = oldLanguages;
+        fremove(stageName);
+        Print("[pp-language] ERROR: Could not back up the previous language database.");
+        return false;
+    }
+    if (!frename(stageName, LANGUAGE_SQLITE_PERSISTENT_FILE))
+    {
+        if (hadPreviousDatabase) frename(backupName, LANGUAGE_SQLITE_PERSISTENT_FILE);
+        sLanguageDBHandle = LanguageDB_Open(LANGUAGE_SQLITE_PERSISTENT_FILE);
+        sLanguages = oldLanguages;
+        Print("[pp-language] ERROR: Could not publish the rebuilt language database.");
+        return false;
+    }
+
+    sLanguageDBHandle = LanguageDB_Open(LANGUAGE_SQLITE_PERSISTENT_FILE);
+    if (sLanguageDBHandle == SQLITE_INVALID_HANDLE)
+    {
+        fremove(LANGUAGE_SQLITE_PERSISTENT_FILE);
+        if (hadPreviousDatabase) frename(backupName, LANGUAGE_SQLITE_PERSISTENT_FILE);
+        sLanguageDBHandle = LanguageDB_Open(LANGUAGE_SQLITE_PERSISTENT_FILE);
+        sLanguages = oldLanguages;
+        Print("[pp-language] ERROR: Could not reopen the rebuilt language database.");
+        return false;
+    }
+    if (hadPreviousDatabase) fremove(backupName);
+#else
+    if (DB:oldDB != SQLITE_INVALID_HANDLE) DB_Close(DB:oldDB);
+    sLanguageDBHandle = stagingDB;
+#endif
+
+    Language_ClearCache();
+    Language_UpdateDefault();
+    Language_ReconcilePlayerLanguages();
 
 #if !defined LANGUAGE_NO_BUILD_MESSAGE
     Print("===== Language database built =====");
@@ -497,12 +682,50 @@ bool:LanguageDB_Build()
 
 forward __LanguageDB_BuildSingleTable(const string:file[], const string:subDir[], const string:tableName[]);
 
+static bool:LanguageDB_ExecuteSQL(const string:query[])
+{
+    new DBResult:result = DB_ExecuteQuery(sLanguageDBHandle, query);
+    if (result == DBResult:0) return false;
+    DB_FreeResultSet(result);
+    return true;
+}
+
 public __LanguageDB_BuildSingleTable(const string:file[], const string:subDir[], const string:tableName[])
 {
-    Language_ClearCache();
 #if !defined LANGUAGE_NO_BUILD_MESSAGE
     new languageCount, buildCount;
 #endif
+
+    if (sLanguageDBHandle == SQLITE_INVALID_HANDLE || !LanguageDB_ExecuteSQL("BEGIN TRANSACTION;"))
+    {
+        Print("[pp-language] ERROR: Could not start the single-table rebuild.");
+        return 0;
+    }
+
+    new actualTableName[64], query[256];
+    format(actualTableName, sizeof(actualTableName), "%s%s%s", subDir, (IsNull(subDir) ? "" : "-"), file);
+    for (new i = strlen(actualTableName); i > 0; i--)
+    {
+        if (actualTableName[i] == '.')
+        {
+            strdel(actualTableName, i, strlen(actualTableName));
+            break;
+        }
+    }
+    format(query, sizeof(query), "CREATE TABLE IF NOT EXISTS `%s` (lang TINYINT NOT NULL, ident VARCHAR(64) NOT NULL, content VARCHAR(%d) NOT NULL, PRIMARY KEY(lang, ident));", actualTableName, LANGUAGE_MAX_CONTENT_LENGTH);
+    if (!LanguageDB_ExecuteSQL(query))
+    {
+        LanguageDB_ExecuteSQL("ROLLBACK;");
+        PrintF("[pp-language] ERROR: Could not create table `%s`.", actualTableName);
+        return 0;
+    }
+    format(query, sizeof(query), "DELETE FROM `%s`;", actualTableName);
+    if (!LanguageDB_ExecuteSQL(query))
+    {
+        LanguageDB_ExecuteSQL("ROLLBACK;");
+        PrintF("[pp-language] ERROR: Could not clear table `%s`.", actualTableName);
+        return 0;
+    }
 
     for (new i = 0; i < LANGUAGES_MAX; i++)
     {
@@ -512,13 +735,13 @@ public __LanguageDB_BuildSingleTable(const string:file[], const string:subDir[],
             languageCount++;
         #endif
 
-            new fullPath[128];
+            new fullPath[256];
             format(fullPath, sizeof(fullPath), "languages/%s_%s/%s%s%s", sLanguages[i][E_LANG_CODE], sLanguages[i][E_LANG_NAME], subDir, (!IsNull(subDir) ? "/" : ""), file);
 
             if (!fexist(fullPath))
             {
                 PrintF(
-                    "<!>[pp-language] Cannot (re-)build table `%s` for language `%s (%s)`:\n\tFile `%s` does not exist",
+                    "<!>[pp-language] Table `%s` will have no entries for language `%s (%s)`: file `%s` does not exist",
                     tableName,
                     sLanguages[i][E_LANG_NAME],
                     sLanguages[i][E_LANG_CODE],
@@ -527,16 +750,30 @@ public __LanguageDB_BuildSingleTable(const string:file[], const string:subDir[],
                 continue;
             }
 
-            Language_AddDataFromFile(i, file, subDir);
+            if (!Language_AddDataFromFile(i, file, subDir))
+            {
+                LanguageDB_ExecuteSQL("ROLLBACK;");
+                PrintF("[pp-language] ERROR: Could not rebuild table `%s`; previous translations were kept.", tableName);
+                return 0;
+            }
         #if !defined LANGUAGE_NO_BUILD_MESSAGE
             buildCount++;
         #endif
         }
     }
 
+    if (!LanguageDB_ExecuteSQL("COMMIT;"))
+    {
+        LanguageDB_ExecuteSQL("ROLLBACK;");
+        PrintF("[pp-language] ERROR: Could not commit table `%s`; previous translations were kept.", tableName);
+        return 0;
+    }
+    Language_ClearCache();
+
 #if !defined LANGUAGE_NO_BUILD_MESSAGE
     if (buildCount == languageCount) PrintF("[pp-language] Successfully completed (re-)building table `%s`", tableName);
 #endif
+    return 1;
 }
 
 stock void:LanguageDB_BuildSingleTable(const string:file[], const string:subDir[] = "")
@@ -547,7 +784,7 @@ stock void:LanguageDB_BuildSingleTable(const string:file[], const string:subDir[
     // `scriptfiles/languages/en_English/foo.txt` : LanguageDB_BuildSingleTable("foo.txt");
     // `scriptfiles/languages/en_English/global/foo.txt`: LanguageDB_BuildSingleTable("foo.txt", "global");
     // Returns: (nothing)
-    new tableName[32];
+    new tableName[64];
     format(tableName, sizeof(tableName), "%s%s%s", subDir, (!IsNull(subDir) ? "-" : ""), file);
     for (new i = strlen(tableName); i > 0; i--)
     {
@@ -567,28 +804,45 @@ stock void:LanguageDB_BuildSingleTable(const string:file[], const string:subDir[
 stock String:Language_Template(const languageCode[], const table[], const identifier[])
 {
     if (!map_valid(sLanguageTemplateCache)) Language_ClearCache();
-    new String:key = str_format("%d:%s%d:%s%d:%s", strlen(languageCode), languageCode, strlen(table), table, strlen(identifier), identifier);
+    new cacheLanguageId = Language_GetIDFromData(languageCode);
+    if (cacheLanguageId == LANGUAGE_INVALID_ID) cacheLanguageId = Language_GetIDFromData(sDefaultLanguage);
+    new cacheLanguage[3], cacheLanguageName[32];
+    if (cacheLanguageId != LANGUAGE_INVALID_ID) Language_GetDataFromID(cacheLanguageId, cacheLanguage, cacheLanguageName);
+    new String:key = str_format("%d:%s%d:%s%d:%s", strlen(cacheLanguage), cacheLanguage, strlen(table), table, strlen(identifier), identifier);
     if (map_has_str_s_key(sLanguageTemplateCache, key))
     {
         new String:cached = map_str_s_get_str_s(sLanguageTemplateCache, key);
         str_delete(key);
         return cached;
     }
-    new output[LANGUAGE_MAX_CONTENT_LENGTH],
-        DBResult:result = DB_ExecuteQuery(sLanguageDBHandle, "SELECT content FROM `%s` WHERE ident = '%q' AND lang = %d;", table, identifier, Language_GetIDFromData(languageCode));
+    new output[LANGUAGE_MAX_CONTENT_LENGTH], bool:foundContent = false, DBResult:result;
 
-    // A locale may be intentionally incomplete while it is being translated.  In
-    // that case, use the server's default language rather than exposing pp-language's
-    // diagnostic marker to the player.  Keep the marker when the identifier is also
-    // absent from the default locale so genuinely invalid lookups remain visible.
-    if (!DB_GetRowCount(result) && strcmp(languageCode, sDefaultLanguage, true))
+    if (sLanguageDBHandle != SQLITE_INVALID_HANDLE)
     {
-        DB_FreeResultSet(result);
-        result = DB_ExecuteQuery(sLanguageDBHandle, "SELECT content FROM `%s` WHERE ident = '%q' AND lang = %d;", table, identifier, Language_GetIDFromData(sDefaultLanguage));
+        result = DB_ExecuteQuery(sLanguageDBHandle, "SELECT content FROM `%s` WHERE ident = '%q' AND lang = %d;", table, identifier, Language_GetIDFromData(languageCode));
+        if (result != DBResult:0)
+        {
+            if (DB_GetRowCount(result)) foundContent = DB_GetFieldString(result, 0, output);
+            DB_FreeResultSet(result);
+        }
+
+        // A locale may be intentionally incomplete while it is being translated.  In
+        // that case, use the server's default language rather than exposing pp-language's
+        // diagnostic marker to the player.  Keep the marker when the identifier is also
+        // absent from the default locale so genuinely invalid lookups remain visible.
+        if (!foundContent && !IsNull(sDefaultLanguage) && strcmp(languageCode, sDefaultLanguage, true))
+        {
+            result = DB_ExecuteQuery(sLanguageDBHandle, "SELECT content FROM `%s` WHERE ident = '%q' AND lang = %d;", table, identifier, Language_GetIDFromData(sDefaultLanguage));
+            if (result != DBResult:0)
+            {
+                if (DB_GetRowCount(result)) foundContent = DB_GetFieldString(result, 0, output);
+                DB_FreeResultSet(result);
+            }
+        }
     }
-    if (DB_GetRowCount(result))
+
+    if (foundContent)
     {
-        DB_GetFieldString(result, 0, output);
 
         // Replace "\n" and "\t" (they are otherwise string literals)
         new findPos = 0;
@@ -605,10 +859,27 @@ stock String:Language_Template(const languageCode[], const table[], const identi
         }
     }
     else format(output, sizeof(output), "[%s]%s:%s", languageCode, table, identifier);
-    DB_FreeResultSet(result);
-    map_str_s_add_str(sLanguageTemplateCache, key, output);
+    // Cache resolved templates only. Missing keys can be arbitrary and would
+    // otherwise grow the cache for the lifetime of the script.
+    if (foundContent) map_str_s_add_str(sLanguageTemplateCache, key, output);
     str_delete(key);
     return str_new(output);
+}
+
+// Formats a template with PawnPlus. Consumes the template and the argument list;
+// on a formatting error the raw template is returned instead.
+stock String:PPLanguage_FormatArguments(String:template, List:arguments, const table[], const identifier[])
+{
+    new result;
+    new amx_err:error = pawn_try_call_native("str_format_s", result, "il", template, arguments);
+    list_delete(arguments);
+    if (error != amx_err_none)
+    {
+        printf("[pp-language] Formatting failed for %s:%s (error %d)", table, identifier, _:error);
+        return template;
+    }
+    str_delete(template);
+    return String:result;
 }
 
 // Dynamic APIs use PawnPlus formatting: positional placeholders, %S, variants,
@@ -617,33 +888,13 @@ stock String:Language_Template(const languageCode[], const table[], const identi
 stock String:Language_GetString(const languageCode[], const table[], const identifier[], AnyTag:...)
 {
     new String:template = Language_Template(languageCode, table, identifier);
-    new List:arguments = PP_GetArgumentReferences(3);
-    new result;
-    new amx_err:error = pawn_try_call_native("str_format_s", result, "il", template, arguments);
-    list_delete(arguments);
-    if (error != amx_err_none)
-    {
-        printf("[pp-language] Formatting failed for %s:%s (error %d)", table, identifier, _:error);
-        return template;
-    }
-    str_delete(template);
-    return String:result;
+    return PPLanguage_FormatArguments(template, PP_GetArgumentReferences(3), table, identifier);
 }
 
 stock String:Player_Language_GetString(playerid, const table[], const identifier[], AnyTag:...)
 {
     new String:template = Language_Template(Player_GetLanguage(playerid), table, identifier);
-    new List:arguments = PP_GetArgumentReferences(3);
-    new result;
-    new amx_err:error = pawn_try_call_native("str_format_s", result, "il", template, arguments);
-    list_delete(arguments);
-    if (error != amx_err_none)
-    {
-        printf("[pp-language] Formatting failed for %s:%s (error %d)", table, identifier, _:error);
-        return template;
-    }
-    str_delete(template);
-    return String:result;
+    return PPLanguage_FormatArguments(template, PP_GetArgumentReferences(3), table, identifier);
 }
 
 // Named values can be referenced by PawnPlus expressions in a trusted template.
@@ -781,6 +1032,23 @@ stock bool:SendClientLanguageMessage(const playerid, const colour, const string:
     return SendClientMessage(playerid, colour, PPLanguage_Forward(Player_GetLanguage(playerid), table, identifier, 4));
 }
 
+stock bool:SendClientLanguageString(const playerid, const colour, const string:table[], const string:identifier[], AnyTag:...)
+{
+    // Same as SendClientLanguageMessage, but the content is formatted by PawnPlus ({0:S}, %S, variants, ...)
+    //  `playerid`: Player to send the message to
+    //  `colour`: Colour of the message
+    //  `table[]`: Table to get the content from
+    //  `identifier[]`: Identifier from given table to retrieve
+    //  `AnyTag:...` (optional) Used for formatting the retrieved content
+    // Returns: (bool) Output of SendClientMessage (thus true: message sent, false: message not sent, player not connected)
+    new String:template = Language_Template(Player_GetLanguage(playerid), table, identifier);
+    new String:text = PPLanguage_FormatArguments(template, PP_GetArgumentReferences(4), table, identifier);
+    new output[LANGUAGE_MAX_CONTENT_LENGTH];
+    str_get(text, output);
+    str_delete(text);
+    return SendClientMessage(playerid, colour, "%s", output);
+}
+
 stock bool:SendClientLanguageMessageToAll(const colour, const string:table[], const string:identifier[], OPEN_MP_TAGS:...)
 {
     // Sends a client message to all players using the language system
@@ -800,7 +1068,16 @@ stock bool:SendClientLanguageMessageToAll(const colour, const string:table[], co
         format(fetchedData[i], LANGUAGE_MAX_CONTENT_LENGTH, "%s", PPLanguage_Forward(sLanguages[i][E_LANG_CODE], table, identifier, 3));
     }
 
-    for (new i = 0; i < MAX_PLAYERS; i++) if (IsPlayerConnected(i)) SendClientMessage(i, colour, fetchedData[Language_GetIDFromData(Player_GetLanguage(i))]);
+    for (new i = 0; i < MAX_PLAYERS; i++)
+    {
+        if (!IsPlayerConnected(i)) continue;
+
+        new languageId = Language_GetIDFromData(Player_GetLanguage(i));
+        if (languageId == LANGUAGE_INVALID_ID) languageId = Language_GetIDFromData(sDefaultLanguage);
+        if (languageId == LANGUAGE_INVALID_ID) continue;
+
+        SendClientMessage(i, colour, fetchedData[languageId]);
+    }
     return true;
 }
 
@@ -852,8 +1129,8 @@ stock bool:GameLanguageTextForPlayer(const playerid, const string:table[], const
     //  `time`: The duration of the text being shown in milliseconds
     //  `style`: The style of text to be displayed
     //  `OPEN_MP_TAGS:...` (optional) Used for formatting format specifiers used in retrieved content (formatted by PP_Format)
-    // Returns: (int) output of GameTextForPlayer(), thus 1: Function executed or 0: Player not connected or string (retrieved from table:identifier) is null
-    return GameTextForPlayer(playerid, PPLanguage_Forward(Player_GetLanguage(playerid), table, identifier, 5), time, style);
+    // Returns: (bool) output of GameTextForPlayer(), thus true: Function executed or false: Player not connected or string (retrieved from table:identifier) is null
+    return bool:GameTextForPlayer(playerid, PPLanguage_Forward(Player_GetLanguage(playerid), table, identifier, 5), time, style);
 }
 
 stock void:GameLanguageTextForAll(const string:table[], const string:identifier[], const time, const style, OPEN_MP_TAGS:...)
@@ -876,7 +1153,16 @@ stock void:GameLanguageTextForAll(const string:table[], const string:identifier[
         format(fetchedData[i], LANGUAGE_MAX_CONTENT_LENGTH, "%s", PPLanguage_Forward(sLanguages[i][E_LANG_CODE], table, identifier, 4));
     }
 
-    for (new i = 0; i < MAX_PLAYERS; i++) if (IsPlayerConnected(i)) GameTextForPlayer(i, fetchedData[Language_GetIDFromData(Player_GetLanguage(i))], time, style);
+    for (new i = 0; i < MAX_PLAYERS; i++)
+    {
+        if (!IsPlayerConnected(i)) continue;
+
+        new languageId = Language_GetIDFromData(Player_GetLanguage(i));
+        if (languageId == LANGUAGE_INVALID_ID) languageId = Language_GetIDFromData(sDefaultLanguage);
+        if (languageId == LANGUAGE_INVALID_ID) continue;
+
+        GameTextForPlayer(i, fetchedData[languageId], time, style);
+    }
 }
 
 stock bool:SendPlayerLanguageMessageToAll(const senderid, const string:table[], const string:identifier[], OPEN_MP_TAGS:...)
@@ -896,7 +1182,16 @@ stock bool:SendPlayerLanguageMessageToAll(const senderid, const string:table[], 
         format(fetchedData[i], LANGUAGE_MAX_CONTENT_LENGTH, "%s", PPLanguage_Forward(sLanguages[i][E_LANG_CODE], table, identifier, 3));
     }
 
-    for (new i = 0; i < MAX_PLAYERS; i++) if (IsPlayerConnected(i)) SendPlayerMessageToPlayer(i, senderid, fetchedData[Language_GetIDFromData(Player_GetLanguage(i))]);
+    for (new i = 0; i < MAX_PLAYERS; i++)
+    {
+        if (!IsPlayerConnected(i)) continue;
+
+        new languageId = Language_GetIDFromData(Player_GetLanguage(i));
+        if (languageId == LANGUAGE_INVALID_ID) languageId = Language_GetIDFromData(sDefaultLanguage);
+        if (languageId == LANGUAGE_INVALID_ID) continue;
+
+        SendPlayerMessageToPlayer(i, senderid, fetchedData[languageId]);
+    }
     return true;
 }
 
@@ -1013,20 +1308,6 @@ forward OnPlayerSelectLanguage(playerid, response);
     if (Language_Count() == 0)
     {
         PrintF("\n<!> <!> <!> <!> <!> <!> <!> No languages have been added!\n");
-    }
-    else
-    {
-        if (!Language_Exists(LANGUAGE_DEFAULT))
-        {
-            PrintF(
-                "\n<!> <!> <!> <!> <!> <!> <!> The default language \"%s\" (LANGUAGE_DEFAULT) does not exist! Setting default language to \"%s (%s)\"!",
-                LANGUAGE_DEFAULT,
-                sLanguages[0][E_LANG_NAME],
-                sLanguages[0][E_LANG_CODE]
-            );
-            format(sDefaultLanguage, sizeof(sDefaultLanguage), sLanguages[0][E_LANG_CODE]);
-        }
-        else format(sDefaultLanguage, sizeof(sDefaultLanguage), LANGUAGE_DEFAULT);
     }
 
     return 0;

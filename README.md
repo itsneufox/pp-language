@@ -1,6 +1,6 @@
 # pp-language
 
-Version 2.0.0, based on omp_language v1.07.
+Version 2.1.0, based on omp_language v1.07.
 
 pp-language is a fork of [omp_language](https://github.com/KW46/omp_language)
 by Kwarde (@KW46), adapted to use PawnPlus. Thanks to Kwarde and everyone who
@@ -180,7 +180,7 @@ To retrieve a string from `global.txt` you would use `"global"`. To retrieve one
 <!> Only one sub-directory is supported, creating another directory inside a sub-directory (in this case, `command`) will not work: Those files will not be added.
 
 To add strings to a language file, simply create an identifier, and then the string attached to that identifier. Use a space (or preferably one or more tabs) to separate those two.
-<!> Empty lines and lines starting with `#` are ignored. As are invalid lines (single words)
+<!> Empty lines and lines starting with `#` are ignored. Malformed non-comment lines are also ignored and logged with the file and line number. Overlong content is logged with the same location detail and continues loading as before.
 For example:
 ```
 ## This line is ignored and thus functions as a comment.
@@ -207,6 +207,11 @@ TEST
 
 ### Fetching language data
 I'll keep this short, since all available functions are described below.
+To send a translated message to a player, use `SendClientLanguageMessage()`:
+```pawn
+// languages/en_English/user/global.txt: JOIN    Warm welcome to %s(%d)!
+SendClientLanguageMessage(playerid, -1, "user-global", "JOIN", name, playerid);
+```
 To fetch data from the database, use `Language_Get()` or `Player_Language_Get()`
 To set/get language of a player, use `Player_SelectLanguage()` or `Player_SetLanguage()` and `Player_GetLanguage()`
 To get amount of available languages and their language codes and names, use `Language_Count()` and `Language_GetIDFromData()`. For example, to print all available languages to the server log:
@@ -219,7 +224,7 @@ for (new i = 0, j = Language_Count(); i < j; i++)
 }
 ```
 
-For some more examples, see the example directory in this repository.
+For some more examples, see the example directory in this repository: `gamemode.pwn` shows the basic usage, `pawnplus.pwn` the optional PawnPlus formatting.
 
 [To index](#how-to-use)
 ---
@@ -252,7 +257,14 @@ str_delete(text);
 str_delete(name);
 ```
 
-To pass a dynamic string to an ordinary open.mp native, copy it to an array:
+To send a translation that uses PawnPlus formatting as a client message, use
+`SendClientLanguageString()`:
+
+```pawn
+SendClientLanguageString(playerid, -1, "global", "WELCOME", str_new("Alice"), 42);
+```
+
+To pass a dynamic string to any other open.mp native, copy it to an array:
 
 ```pawn
 new output[144];
@@ -285,8 +297,9 @@ a two-letter language selection does not change the process locale.
 
 Returned strings use PawnPlus temporary ownership. Delete after use, or use
 `str_acquire` / `str_release` to retain them across callbacks. Maps remain owned by
-the caller. The template cache owns copies, is invalidated on full and single-table
-rebuilds, and is released on script exit. `Language_ClearCache()` and
+the caller. The template cache stores resolved translations, not missing-key
+diagnostic markers; it is invalidated on full and single-table rebuilds, and is
+released on script exit. `Language_ClearCache()` and
 `Language_CacheSize()` provide explicit control and inspection.
 
 Install [AGraber/pawn-plus-hooks](https://github.com/AGraber/pawn-plus-hooks)
@@ -311,6 +324,7 @@ y_unique directly. Hook return zero continues the chain; a nonzero return stops 
 * [Player_HasSelectedLanguage()](#player_hasselectedlanguage)
 * [Player_Language_Get()](#player_language_get)
 * [SendClientLanguageMessage()](#sendclientlanguagemessage)
+* [SendClientLanguageString()](#sendclientlanguagestring)
 * [SendClientLanguageMessageToAll()](#sendclientlanguagemessagetoall)
 * [GameLanguageTextForPlayer()](#gamelanguagetextforplayer)
 * [GameLanguageTextForAll()](#gamelanguagetextforall)
@@ -435,14 +449,14 @@ Case insensitive
 ---
 #### LanguageDB_Build
 `bool:LanguageDB_Build()`
-Builds or rebuilds the entire language database for the current script.
+Builds or rebuilds the entire language database for the current script. The new database is prepared separately and replaces the active one only after all language files load successfully. Connected players are moved to the default language if their selected language was removed.
 Automatically used on script initialization. Can be used to rebuild the language database during runtime (in an admin command), useful if languages were modified.
 
 **Parameters**
 None
 
 **Returns**
-(bool) **true**: Language database created. **false**: Directory "scriptfiles/languages" does not exist
+(bool) **true**: Language database created. **false**: The language directory could not be scanned or the replacement database could not be built. On failure, the existing database and default language are kept.
 
 **Notes**
 1: <!> Returns true if no languages were added (which happens if directory "scriptfiles/languages" is empty or doesn't have valid language directory names)
@@ -468,8 +482,9 @@ So for example, if you use this function in your gamemode, the database of the f
 
 **Notes**
 1: Only works for existing languages. If languages are added/removed/modified, use `LanguageDB_Build()` instead
-2: If `LANGUAGE_NO_BUILD_MESSAGE` is not defined, it will print messages for each script (where said constant is not defined)
-3: Useful if only one or just a few language files were modified. This is faster than reloading the entire database.
+2: Entries removed from a language file are removed from the table when it is rebuilt. A missing file clears that language's entries for this table.
+3: If `LANGUAGE_NO_BUILD_MESSAGE` is not defined, it will print messages for each script (where said constant is not defined)
+4: Useful if only one or just a few language files were modified. This is faster than reloading the entire database.
 It does not matter if it is called from the gamemode or a filterscript.
 So you could create an admin command that calls this function, or  `OnRconCommand()` (so you could reload it without having to go in-game, assuming (remote) RCON is enabled or you have console access).
 
@@ -634,6 +649,29 @@ None
 
 **Related functions/callbacks**
 * [SendClientLanguageMessageToAll()](#sendclientlanguagemessagetoall)
+
+[To index](#functions-and-callbacks)
+
+---
+#### SendClientLanguageString
+`bool:SendClientLanguageString(const playerid, const colour, const string:table[], const string:identifier[], AnyTag:...)`
+Same as SendClientLanguageMessage(), but formats the content with PawnPlus
+
+**Parameters**
+`const playerid`: Player to send the message to
+`const colour`: Colour of the message
+`const string:table[]`: Language table to get content from
+`const string:identifier[]`:  String to retrieve from the language table
+`AnyTag:...`: (optional) Used for formatting the string, see [PawnPlus APIs](#pawnplus-apis)
+
+**Returns**
+(bool) Output of SendClientMessage(), thus **true**: Message was sent or **false**: Player isn't connected
+
+**Notes**
+Only needed for translations that use PawnPlus formatting, such as `{0:S}`. Use SendClientLanguageMessage() for plain `%s` and `%d`.
+
+**Related functions/callbacks**
+* [SendClientLanguageMessage()](#sendclientlanguagemessage)
 
 [To index](#functions-and-callbacks)
 

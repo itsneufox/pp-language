@@ -1,5 +1,26 @@
 # Changelog
 
+## v2.1.0 - 2026/12/13
+
+* Features
+    * SendClientLanguageString() (send a message using PawnPlus formatting)
+
+* Fixes
+    * Build replacement language databases before switching away from the active database
+    * Remove entries deleted from files during single-table reloads
+    * Refresh the default language after a successful full rebuild
+    * Move connected players to the default language if a rebuild removes their selected language
+    * Handle failed translation lookup queries without using an invalid result handle
+    * Ignore unused language slots when looking up a language code or name, and guard bulk message helpers against invalid language IDs
+    * Escape apostrophes in translation identifiers before inserting them into SQLite
+    * Log malformed and overlong translation rows with their file and line number
+    * Avoid caching missing translation lookups
+    * Strip the line ending from the last row of a file
+
+* Misc
+    * Make the example gamemode use SendClientLanguageMessage(); move PawnPlus formatting to its own example
+    * Add regression tests for loading, reloading, failed rebuilds, removed languages and player messages
+
 ## v2.0.0 - 2026/09/14
 
 Based on omp_language v1.07. pp-language now uses its own semantic versioning.
