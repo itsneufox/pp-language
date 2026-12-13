@@ -1,5 +1,5 @@
 /*
- * pp-language v2.3.0 - PawnPlus localization library.
+ * pp-language v2.3.1 - PawnPlus localization library.
  * Based on omp_language v1.07 by @KW46 (Kwarde).
  * Contributors: @NebulaGB, @itsneufox, @Trysha-rbrn.
  * See LICENSE for the original GPL-3.0 terms.
@@ -19,8 +19,16 @@
 /*-- Includes --*/
 #include <open.mp>
 #include <sscanf2>
-#include <FileManager>
-#include <pp_hooks>
+// The Linux release of FileManager names this file in lower case.
+#tryinclude <FileManager>
+#if !defined _file_manager_included
+    #include <filemanager>
+#endif
+// The original pp-hooks names this file with a hyphen.
+#tryinclude <pp_hooks>
+#if !defined _pp_hooks_included
+    #include <pp-hooks>
+#endif
 #if !defined PP_VA_INCLUDED
     #include <pp-va>
 #endif
@@ -637,7 +645,7 @@ bool:LanguageDB_Build()
     if (DB:oldDB != SQLITE_INVALID_HANDLE) DB_Close(DB:oldDB);
     sLanguageDBHandle = SQLITE_INVALID_HANDLE;
 
-    new bool:hadPreviousDatabase = fexist(LANGUAGE_SQLITE_PERSISTENT_FILE);
+    new bool:hadPreviousDatabase = bool:fexist(LANGUAGE_SQLITE_PERSISTENT_FILE);
     if (hadPreviousDatabase && !frename(LANGUAGE_SQLITE_PERSISTENT_FILE, backupName))
     {
         sLanguageDBHandle = LanguageDB_Open(LANGUAGE_SQLITE_PERSISTENT_FILE);
@@ -1140,7 +1148,9 @@ stock bool:Player_HasSelectedLanguage(const playerid)
     // Checks if a player selected a language
     //  `playerid`: Player to check
     // Returns: (bool) true: Player has selected a language | false: Player did not select a language
-    return !IsNull(spLanguage[playerid]);
+    if (!IsNull(spLanguage[playerid])) return true;
+    // The choice may have been made before this script was loaded.
+    return IsPlayerConnected(playerid) && GetPVarType(playerid, LANGUAGE_PVAR_NAME) == PLAYER_VARTYPE_STRING;
 }
 
 stock string:Player_GetLanguage(const playerid)

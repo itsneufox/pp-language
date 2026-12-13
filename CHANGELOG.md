@@ -1,5 +1,17 @@
 # Changelog
 
+## v2.3.1 - 2026/12/13
+
+* Fixes
+    * Player_HasSelectedLanguage() returned false in scripts loaded after the player selected a language
+    * Compile warning when using LANGUAGE_SQLITE_PERSISTENT_DATA
+    * Accept the file names used by the original pp-hooks (`pp-hooks.inc`) and the Linux release of FileManager (`filemanager.inc`)
+
+* Misc
+    * Use [pp-hooks](https://github.com/itsneufox/pp-hooks) instead of the original pawn-plus-hooks
+    * Test filterscripts, sorted languages and the on-disk database
+    * Use the changelog as release notes
+
 ## v2.3.0 - 2026/12/13
 
 * Features

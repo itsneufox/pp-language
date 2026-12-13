@@ -1,6 +1,6 @@
 # pp-language
 
-Version 2.3.0, based on omp_language v1.07.
+Version 2.3.1, based on omp_language v1.07.
 
 pp-language is a fork of [omp_language](https://github.com/KW46/omp_language)
 by Kwarde (@KW46), adapted to use PawnPlus. Thanks to Kwarde and everyone who
@@ -319,7 +319,7 @@ diagnostic markers; it is invalidated on full and single-table rebuilds, and is
 released on script exit. `Language_ClearCache()` and
 `Language_CacheSize()` provide explicit control and inspection.
 
-Install [AGraber/pawn-plus-hooks](https://github.com/AGraber/pawn-plus-hooks)
+Install [itsneufox/pp-hooks](https://github.com/itsneufox/pp-hooks)
 and [AGraber/y_unique](https://github.com/AGraber/y_unique) as external dependencies.
 They are not bundled with this library. pp-hooks includes standalone y_unique
 internally to generate unique hook names; application modules do not include
@@ -1082,6 +1082,7 @@ python3 tests/run.py --server-root /path/to/openmp-server
 
 The test runner accepts `--include-dir /path/to/includes` for dependencies installed
 outside the compiler's default include directory. This option can be repeated.
+Add `--md-sort /path/to/md-sort` to also test `LANGUAGE_SORT_LANGUAGES`.
 
 ## AI disclosure
 

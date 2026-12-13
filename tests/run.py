@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run localization regressions in a temporary localhost-only open.mp server."""
+"""Run localization regressions in temporary localhost-only open.mp servers."""
 
 import argparse
 import json
@@ -9,95 +9,151 @@ import socket
 import subprocess
 import tempfile
 
+LIBRARY = Path(__file__).resolve().parents[1]
+
+FIXTURES = {
+    "en_English/tests.txt": "FORMAT %s has %d at %.2f%%.\nPLAIN 100%% ready\nTEMPLATE %s owes %d\nDYNAMIC %S has {1:d} at {2:.2f}%%.\nLONG {0:S}\nNAMED Total: {$env[\"amount\"]:d}\n# end\n",
+    "en_English/edge.txt": "IT'S_HERE apostrophe\n  INDENTED indented\n\n  # indented comment\nMALFORMED\nCRLF windows\r\nREMOVED going away\nLAST tail\n",
+    "en_English/sub/nested.txt": "KEY before\n",
+    "pt_Portuguese/tests.txt": "OTHER Outro\n# end\n",
+    "nl_Nederlands/tests.txt": "FORMAT %s heeft %d op %.2f%%.\nGREET Hallo {0:S}, {1:d}!\nPLAIN 100%% klaar\nTITLE Titel 100%%\nBODY Dag %s, %d van 100%%\nGREET_PLAIN Hallo {0:s}, {1:d} {008000}100%%!\nSWAP {1:.2f} {0:s}\nBARE Druk {1} voor %d {12}x\nBARE_PERCENT Druk {1} 100%% ok\nCOLOUR {008000}%d {FFFFFF}ok\nPERCENT {0:d} (100%%)\nOK Goed\nCANCEL Terug\n",
+}
+
+# Messages the main suite has to log.
+EXPECTED_LOG = (
+    "malformed translation row in `languages/en_English/edge.txt` at line 5",
+    "pt: `check`:`MISSING` is missing",
+    'pt: `check`:`TYPE` uses placeholders "%d", but the default language uses "%s"',
+    "pt: `check`:`EXTRA` does not exist in the default language",
+    "nl: table `check` is missing (5 identifiers)",
+    "rebuild failed; keeping the previous database",
+)
+
+# name: (defines for runtime.pwn, needs md-sort)
+VARIANTS = {
+    "default": ({}, False),
+    "on-disk database": ({"LANGUAGE_SQLITE_PERSISTENT_DATA": ""}, False),
+    "sorted by name": ({
+        "LANGUAGE_SORT_LANGUAGES": "", "LANGUAGE_SORT_BY_NAME": "",
+        "TEST_FIRST_LANGUAGE": '"en"', "TEST_LAST_LANGUAGE": '"pt"',
+    }, True),
+    "sorted by code, descending": ({
+        "LANGUAGE_SORT_LANGUAGES": "", "LANGUAGE_SORT_BY_CODE": "", "LANGUAGE_SORT_METHOD": "SORT_DESC",
+        "TEST_FIRST_LANGUAGE": '"pt"', "TEST_LAST_LANGUAGE": '"en"',
+    }, True),
+}
+
+
+def prepare_server(runtime, server_root, main_script):
+    """Link the server files and write the language fixtures and config."""
+    for directory in ("components", "plugins", "gamemodes", "filterscripts", "scriptfiles"):
+        (runtime / directory).mkdir()
+    for component in (server_root / "components/LINUX/default").glob("*.so"):
+        (runtime / "components" / component.name).symlink_to(component)
+    (runtime / "components/sscanf.so").symlink_to(server_root / "components/LINUX/sscanf.so")
+    for plugin in ("crashdetect", "PawnPlus", "FileManager"):
+        (runtime / "plugins" / f"{plugin}.so").symlink_to(server_root / "plugins" / f"{plugin}.so")
+
+    for name, content in FIXTURES.items():
+        fixture = runtime / "scriptfiles/languages" / name
+        fixture.parent.mkdir(parents=True, exist_ok=True)
+        fixture.write_bytes(content.encode())
+
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as port_probe:
+        port_probe.bind(("127.0.0.1", 0))
+        port = port_probe.getsockname()[1]
+    config = {
+        "name": "pp-language isolated tests",
+        "announce": False,
+        "max_players": 2,
+        "max_bots": 1,
+        "network": {"bind": "127.0.0.1", "port": port},
+        "pawn": {
+            "legacy_plugins": ["crashdetect", "PawnPlus", "FileManager"],
+            "main_scripts": [main_script],
+            "side_scripts": [],
+        },
+        "rcon": {"enable": False, "password": "isolated-test-only"},
+    }
+    (runtime / "config.json").write_text(json.dumps(config, indent=2))
+
+
+def compile_script(source, output, server_root, include_dirs, defines=None):
+    """Compile a script, with defines placed before its first line."""
+    if defines:
+        text = "".join(f"#define {name} {value}\n" for name, value in defines.items()) + source.read_text()
+        source = output.with_suffix(".pwn")
+        source.write_text(text)
+    environment = os.environ.copy()
+    environment["LD_LIBRARY_PATH"] = str(server_root / "qawno")
+    build = subprocess.run(
+        [
+            str(server_root / "qawno/pawncc"),
+            str(source),
+            f"-i{LIBRARY / 'includes'}",
+            *(f"-i{directory.resolve()}" for directory in include_dirs),
+            "-Dgamemodes", "-;+", "-(+", "-d3", "-Z+",
+            f"-o{output}",
+        ],
+        cwd=server_root, env=environment, capture_output=True, text=True, timeout=60,
+    )
+    if build.returncode or "warning " in build.stdout + build.stderr:
+        print(build.stdout + build.stderr)
+        raise SystemExit(f"{source.name} failed to compile or produced warnings")
+
+
+def run_server(runtime, server_root, name, expected_log=()):
+    try:
+        run = subprocess.run(
+            [str(server_root / "omp-server")], cwd=runtime,
+            capture_output=True, text=True, errors="replace", timeout=30,
+        )
+    except subprocess.TimeoutExpired as error:
+        print(error.stdout or "")
+        print(error.stderr or "")
+        raise SystemExit(f"{name}: test server did not finish within 30 seconds") from error
+    output = run.stdout + run.stderr
+    missing = [message for message in expected_log if message not in output]
+    if (
+        run.returncode
+        or "PP_LANGUAGE_TEST_RESULT failures=0" not in output
+        or "FAIL:" in output
+        or "Run time error" in output
+        or "[Error]" in output
+        or missing
+    ):
+        print(output)
+        for message in missing:
+            print(f"Missing from the log: {message}")
+        raise SystemExit(f"FAILED: {name}")
+    print(f"PASS: {name}")
+
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--server-root", type=Path, required=True, help="open.mp installation containing omp-server, qawno, components and plugins")
     parser.add_argument("--include-dir", type=Path, action="append", default=[], help="additional compiler include directory (repeatable)")
+    parser.add_argument("--md-sort", type=Path, help="directory containing md-sort.inc; the sorting tests are skipped without it")
     args = parser.parse_args()
-    repo = args.server_root.resolve()
-    library = Path(__file__).resolve().parents[1]
-    with tempfile.TemporaryDirectory(prefix="lwd-pp-hooks-") as temporary:
+    server_root = args.server_root.resolve()
+
+    for name, (defines, needs_sort) in VARIANTS.items():
+        if needs_sort and not args.md_sort:
+            print(f"SKIP: {name} (--md-sort not given)")
+            continue
+        includes = args.include_dir + ([args.md_sort] if needs_sort else [])
+        with tempfile.TemporaryDirectory(prefix="pp-language-") as temporary:
+            runtime = Path(temporary)
+            prepare_server(runtime, server_root, "language_tests")
+            compile_script(LIBRARY / "tests/runtime.pwn", runtime / "gamemodes/language_tests.amx", server_root, includes, defines)
+            run_server(runtime, server_root, name, EXPECTED_LOG)
+
+    with tempfile.TemporaryDirectory(prefix="pp-language-") as temporary:
         runtime = Path(temporary)
-        for directory in ("components", "plugins", "gamemodes", "scriptfiles"):
-            (runtime / directory).mkdir()
-        for component in (repo / "components/LINUX/default").glob("*.so"):
-            (runtime / "components" / component.name).symlink_to(component)
-        (runtime / "components/sscanf.so").symlink_to(repo / "components/LINUX/sscanf.so")
-        for plugin in ("crashdetect", "PawnPlus", "FileManager"):
-            (runtime / "plugins" / f"{plugin}.so").symlink_to(repo / "plugins" / f"{plugin}.so")
-
-        fixtures = {
-            "en_English/tests.txt": "FORMAT %s has %d at %.2f%%.\nPLAIN 100%% ready\nTEMPLATE %s owes %d\nDYNAMIC %S has {1:d} at {2:.2f}%%.\nLONG {0:S}\nNAMED Total: {$env[\"amount\"]:d}\n# end\n",
-            "en_English/edge.txt": "IT'S_HERE apostrophe\n  INDENTED indented\n\n  # indented comment\nMALFORMED\nCRLF windows\r\nREMOVED going away\nLAST tail\n",
-            "en_English/sub/nested.txt": "KEY before\n",
-            "pt_Portuguese/tests.txt": "OTHER Outro\n# end\n",
-            "nl_Nederlands/tests.txt": "FORMAT %s heeft %d op %.2f%%.\nGREET Hallo {0:S}, {1:d}!\nPLAIN 100%% klaar\nTITLE Titel 100%%\nBODY Dag %s, %d van 100%%\nGREET_PLAIN Hallo {0:s}, {1:d} {008000}100%%!\nSWAP {1:.2f} {0:s}\nBARE Druk {1} voor %d {12}x\nBARE_PERCENT Druk {1} 100%% ok\nCOLOUR {008000}%d {FFFFFF}ok\nPERCENT {0:d} (100%%)\nOK Goed\nCANCEL Terug\n",
-        }
-        for name, content in fixtures.items():
-            fixture = runtime / "scriptfiles/languages" / name
-            fixture.parent.mkdir(parents=True, exist_ok=True)
-            fixture.write_bytes(content.encode())
-
-        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as port_probe:
-            port_probe.bind(("127.0.0.1", 0))
-            port = port_probe.getsockname()[1]
-        config = {
-            "name": "LWD isolated pp-hooks tests",
-            "announce": False,
-            "max_players": 2,
-            "max_bots": 1,
-            "network": {"bind": "127.0.0.1", "port": port},
-            "pawn": {
-                "legacy_plugins": ["crashdetect", "PawnPlus", "FileManager"],
-                "main_scripts": ["pp_hooks_runtime"],
-                "side_scripts": [],
-            },
-            "rcon": {"enable": False, "password": "isolated-test-only"},
-        }
-        (runtime / "config.json").write_text(json.dumps(config, indent=2))
-        environment = os.environ.copy()
-        environment["LD_LIBRARY_PATH"] = str(repo / "qawno")
-        build = subprocess.run(
-            [
-                str(repo / "qawno/pawncc"),
-                str(library / "tests/runtime.pwn"),
-                f"-i{library / 'includes'}",
-                *(f"-i{directory.resolve()}" for directory in args.include_dir),
-                "-Dgamemodes", "-;+", "-(+", "-d3", "-Z+",
-                f"-o{runtime / 'gamemodes/pp_hooks_runtime.amx'}",
-            ],
-            cwd=repo, env=environment, capture_output=True, text=True, timeout=60,
-        )
-        print(build.stdout + build.stderr, end="")
-        if build.returncode or "warning " in build.stdout + build.stderr:
-            raise SystemExit("Fixture compilation failed or produced warnings")
-        try:
-            run = subprocess.run(
-                [str(repo / "omp-server")], cwd=runtime,
-                capture_output=True, text=True, timeout=30,
-            )
-        except subprocess.TimeoutExpired as error:
-            print(error.stdout or "")
-            print(error.stderr or "")
-            raise SystemExit("Test server did not finish within 30 seconds") from error
-        output = run.stdout + run.stderr
-        if (
-            run.returncode
-            or "PP_LANGUAGE_TEST_RESULT failures=0" not in output
-            or "FAIL:" in output
-            or "Run time error" in output
-            or "[Error]" in output
-            or "malformed translation row in `languages/en_English/edge.txt` at line 5" not in output
-            or "pt: `check`:`MISSING` is missing" not in output
-            or 'pt: `check`:`TYPE` uses placeholders "%d", but the default language uses "%s"' not in output
-            or "pt: `check`:`EXTRA` does not exist in the default language" not in output
-            or "nl: table `check` is missing (5 identifiers)" not in output
-            or "rebuild failed; keeping the previous database" not in output
-        ):
-            print(output)
-            raise SystemExit("Runtime regression tests failed")
-        print("PASS: legacy and dynamic formatting, named maps, fallback, reloads, language check, failed rebuilds, removed languages, player messages, both placeholder styles, dialogs, change callback, and string ownership")
+        prepare_server(runtime, server_root, "language_host")
+        compile_script(LIBRARY / "tests/filterscript_host.pwn", runtime / "gamemodes/language_host.amx", server_root, args.include_dir)
+        compile_script(LIBRARY / "tests/filterscript.pwn", runtime / "filterscripts/language_filterscript.amx", server_root, args.include_dir)
+        run_server(runtime, server_root, "filterscript")
 
 
 if __name__ == "__main__":

@@ -3,7 +3,7 @@ openmultiplayer/omp-stdlib
 Y-Less/sscanf:v2.13.8
 Se8870/SA-MP-FileManager:1.5.1
 IS4Code/PawnPlus:v1.5.3
-AGraber/pawn-plus-hooks
+itsneufox/pp-hooks
 AGraber/y_unique
 
 itsneufox/pp-va

@@ -191,6 +191,13 @@ stock TestCheck()
 
 stock TestLoading()
 {
+    #if LANGUAGE_SORT_LANGUAGES
+        Check(Language_GetIDFromData(TEST_FIRST_LANGUAGE) == 0, "first language after sorting");
+        Check(Language_GetIDFromData(TEST_LAST_LANGUAGE) == 2, "last language after sorting");
+    #endif
+    #if LANGUAGE_SQLITE_PERSISTENT_DATA
+        Check(bool:fexist(LANGUAGE_SQLITE_PERSISTENT_FILE), "database is stored on disk");
+    #endif
     CheckText(Language_Get("en", "edge", "IT'S_HERE"), "apostrophe", "identifier containing an apostrophe");
     CheckText(Language_Get("en", "edge", "INDENTED"), "indented", "indented row");
     CheckText(Language_Get("en", "edge", "CRLF"), "windows", "CRLF line ending is stripped");
