@@ -1077,22 +1077,13 @@ installed separately.
 
 ## Tests
 
-`setup.py` builds a test server from public downloads, on Linux or Windows:
+With [pp_kit_tests](https://github.com/itsneufox/pp_kit_tests), on Linux or Windows:
 
 ```bash
-python3 tests/setup.py test-server
-python3 tests/run.py --server-root test-server --include-dir test-server/deps --md-sort test-server/md-sort
+python3 pp_kit_tests/run.py pp_language
 ```
 
-On 64-bit Linux this needs the 32-bit versions of libc, libstdc++ and libatomic. On Windows, FileManager needs the Visual C++ 2012 runtime (x86). You can also use your own server:
-
-```bash
-python3 tests/run.py --server-root /path/to/openmp-server
-```
-
-The test runner accepts `--include-dir /path/to/includes` for dependencies installed
-outside the compiler's default include directory. This option can be repeated.
-Add `--md-sort /path/to/md-sort` to also test `LANGUAGE_SORT_LANGUAGES`.
+On Windows, FileManager needs the Visual C++ 2012 runtime (x86).
 
 ## AI disclosure
 

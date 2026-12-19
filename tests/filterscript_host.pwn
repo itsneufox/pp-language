@@ -39,7 +39,7 @@ public RunTests()
     Check(!Player_HasSelectedLanguage(test_player), "no language selected at first");
     Check(Player_SetLanguage(test_player, "pt"), "gamemode sets the language");
 
-    SendRconCommand("loadfs language_filterscript");
+    SendRconCommand("loadfs filterscript");
     Check(CallRemoteFunction("FS_HasSelected", "i", test_player) == 1, "late filterscript knows a language was selected");
     Check(CallRemoteFunction("FS_IsLanguage", "is", test_player, "pt") == 1, "late filterscript gets the language");
 
@@ -51,10 +51,10 @@ public RunTests()
     Check(IsLanguage("pt"), "filterscript change reaches the gamemode");
     Check(changes == 3, "gamemode gets every change callback once");
 
-    SendRconCommand("unloadfs language_filterscript");
+    SendRconCommand("unloadfs filterscript");
     Check(IsLanguage("pt"), "language survives unloading the filterscript");
     Check(!strcmp(Player_Language_Get(test_player, "tests", "OTHER"), "Outro"), "translations survive unloading the filterscript");
-    SendRconCommand("loadfs language_filterscript");
+    SendRconCommand("loadfs filterscript");
     Check(CallRemoteFunction("FS_IsLanguage", "is", test_player, "pt") == 1, "reloaded filterscript gets the language");
 
     // The disconnect is handled after this callback.
